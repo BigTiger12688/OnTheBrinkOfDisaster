@@ -43,6 +43,16 @@
 
 </details>
 
+## 全屏警报演示
+
+还剩 10 分钟时，先听到“小林，只剩十分钟！别再等了，马上检查附件！”随后三块屏幕同步闪红光，Alert 开始循环播放。在任意一屏输入“我现在就开始”并按回车，三屏一起解除警报，倒计时继续。
+
+> **播放前请调低音量。** 视频包含闪烁红光和警报音。对闪光敏感时，可以跳过视频，直接查看[全屏警报设置](#04全屏警报)。
+
+https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
+
+<sub>20.6 秒 · 1080p · 中文语音与字幕。三屏桌面为合成场景，使用软件实际的时钟、解除窗口、闪烁节奏和内置音频。</sub>
+
 ## 第一次使用
 
 1. **完整解压。** 在[下载页](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/latest)选择文件名以 `Windows-x64.zip` 结尾的便携包。保留 `ZipVoice` 文件夹，双击 `迫在眉睫.exe`。需要 Windows x64 和 WebView2。
