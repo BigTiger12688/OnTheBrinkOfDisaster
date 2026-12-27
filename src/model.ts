@@ -5,14 +5,22 @@ import {useState,useEffect} from 'react'
 export type Reminder={id:string,before:number,interval:number,template:string}
 export type Step={text:string,done:boolean}
 export type Plan={title:string,nextStep:string,startedAt:number,deadline:number,variables:Record<string,string>,reminders:Reminder[]}
-export type Settings={plan:Plan,steps:Step[],voice:string,speed:number,shortPauseMs:number,longPauseMs:number,muted:boolean,strong:boolean,volume:number,alarmSound:string,pulse:boolean,phrase:string,scale:number,soonBefore:number,urgentBefore:number,locked:boolean,duration:number,byDuration:boolean}
-export type Alarm={token:number,title:string,nextStep:string,phrase:string,input:string,test:boolean,deadline:number,warning:string}
-export type AppView={saved:{settings:Settings,running:boolean,language:string},busy:string,voiceReady:boolean,screens:number,nextAt?:number,alert?:Alarm}
+export const alertLevels=['normal','soon','urgent','overdue'] as const
+export type AlertLevel=typeof alertLevels[number]
+export type AlertPhrases=[string,string,string,string]
+export type Settings={plan:Plan,steps:Step[],voice:string,speed:number,shortPauseMs:number,longPauseMs:number,muted:boolean,strong:boolean,volume:number,alarmSound:string,pulse:boolean,phrase:string,perStatePhrases:boolean,phrasesByState:AlertPhrases|null,scale:number,soonBefore:number,urgentBefore:number,locked:boolean,duration:number,byDuration:boolean}
+export type Alarm={token:number,title:string,nextStep:string,phrase:string,level:AlertLevel|null,input:string,test:boolean,deadline:number,warning:string}
+export type TimerEvent={id:number,settings:Settings,running:boolean}
+export type AppView={saved:TimerEvent&{language:string,others:TimerEvent[]},busy:string,voiceReady:boolean,screens:number,nextAt?:number,alert?:Alarm}
 export type Result={Ok?:string,Err?:string}
 export const native=isTauri()
 export const win=native?getCurrentWindow():null
 export let en=false
 export const t=(cn:string,eng:string)=>en?eng:cn
+export function alertLabel(level:AlertLevel){
+ const i=alertLevels.indexOf(level)
+ return (en?['Normal','Soon','Urgent','Overdue']:['当前','临近','紧急','超时'])[i]
+}
 export function locale(lang:string){en=lang==='en';document.documentElement.lang=en?'en':'zh-CN'}
 export const call=async<T=void>(name:string,data?:Record<string,unknown>|Uint8Array):Promise<T>=>{
  try{return await invoke<T>(name,data)}catch(e){
@@ -20,7 +28,9 @@ export const call=async<T=void>(name:string,data?:Record<string,unknown>|Uint8Ar
  throw e
  }
 }
-export function act(action:string,amount?:number){return call('window_action',{action,amount})}
+const params=new URLSearchParams(location.search)
+const clockId=params.get('view')==='clock'?Number(params.get('event')??1):undefined
+export function act(action:string,amount?:number,eventId=clockId){return call('window_action',{action,amount,eventId})}
 export function on<T>(event:string,fn:(arg:T)=>void){
  if(!native)return
  const off=listen<T>(event,e=>fn(e.payload))
@@ -36,7 +46,13 @@ export function useView(){
  const [view,setView]=useState<AppView>()
  useEffect(()=>{
   let serial=0
-  const update=()=>{const s=++serial;call<AppView>('snapshot').then(v=>{if(s===serial){locale(v.saved.language);setView(v)}})}
+  const update=()=>{const s=++serial;call<AppView>('snapshot').then(v=>{if(s!==serial)return
+    locale(v.saved.language)
+    if(clockId!==undefined&&v.saved.id!==clockId){
+      const event=v.saved.others.find(e=>e.id===clockId)
+      if(!event){setView(undefined);return}
+      setView({...v,saved:{...v.saved,...event}})
+    }else setView(v)})}
   const end=on('refresh',update)
   update()
   return end

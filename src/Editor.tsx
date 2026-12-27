@@ -1,10 +1,13 @@
-import {useEffect,useState,useRef} from 'react'
+import {useEffect,useLayoutEffect,useState,useRef} from 'react'
 import {Button,Chip,Input,TextArea} from '@heroui/react'
 import {AlarmClock,AudioLines,BellRing,Check,ChevronDown,ChevronUp,CircleCheck,Clock3,Languages,MessageSquareText,Minus,Monitor,MousePointer2,Play,Plus,Scan,Square,Volume2,X,ShieldAlert,Headphones,Radio,ChevronRight} from 'lucide-react'
 import {motion} from 'motion/react'
 import {Face} from './Flip'
 import {useDesktopPreview} from './DesktopPreview'
 import {AlarmSound} from './AlarmSound'
+import {EventSwitcher} from './EventSwitcher'
+import {PhraseFields,TestLevel,dismissalValues,validPhrase} from './DismissalPhrases'
+import {alertLevels,type AlertLevel} from './model'
 import {CardEditor} from './CardEditor'
 import {PauseTools,SpeechRhythm} from './SpeechTools'
 import {act,call,current,datePart,displayTime,en,on,t,useView,voices,win,z,type AppView,type Plan,type Settings} from './model'
@@ -111,16 +114,16 @@ function Speech({s,change,play,view,error}:PageProps){
  <p className="subnote speech-note">{t('本机离线合成，重复内容会复用缓存。静音时也可试听。','Generated and cached on this PC. Previews play even when muted.')}</p>
  </aside></div>
 }
-function AlarmSettings(props:PageProps&{working:boolean,setWorking:(v:boolean)=>void}){
- const {s,change,play,view,working}=props
+function AlarmSettings(props:PageProps&{working:boolean,setWorking:(v:boolean)=>void,test:(level?:AlertLevel)=>void}){
+ const {s,change,view,working,test}=props
+ const [level,selectLevel]=useState<AlertLevel>('urgent')
+ const phrase=s.perStatePhrases?dismissalValues(s)[alertLevels.indexOf(level)]:s.phrase
  const count=view.screens
- return <div className="columns"><section className="pane alarm-settings">
+ return <div className={'columns alarm-page'+(s.perStatePhrases?' per-state':'')}><section className="pane alarm-settings">
  <Heading title={t('全屏警报','Full-screen alert')} desc={t('每次提醒播报结束后，在所有屏幕上同步警示。','After each spoken reminder, alert on every display.')}/>
  <div className="line"><h3>{t('开启全屏警报','Enable full-screen alerts')}</h3><Toggle title={t('开启全屏警报','Enable full-screen alerts')} checked={s.strong} update={v=>change({strong:v})}/></div>
  <div className="rule"/>
- <label className="field-label" htmlFor="phrase">{t('解除文字','Dismissal phrase')}</label>
- <Input className="w-full" id="phrase" maxLength={80} value={s.phrase} onChange={e=>change({phrase:e.target.value})}/>
- <p className="hint mt-2">{t('在任一屏输入相同文字并回车，即可同时解除。','Type this phrase and press Enter on any display to clear all screens.')}</p>
+ <PhraseFields s={s} change={change} select={selectLevel}/>
  <div className="rule"/>
  <div className="line"><div><h3>{t('红光闪烁','Pulsing red lights')}</h3><p className="hint">{t('关闭后保持半透明常亮。','Turn off for a steady translucent red overlay.')}</p></div>
  <Toggle title={t('红光闪烁','Pulsing red lights')} checked={s.pulse} update={v=>change({pulse:v})}/></div>
@@ -135,24 +138,41 @@ function AlarmSettings(props:PageProps&{working:boolean,setWorking:(v:boolean)=>
  <div className="mini-lights"/><div className="mini-alert"><Radio size={22}/><b>{s.plan.title}</b><small>{current(s).step}</small></div>
  </div>
  <div className="runbook">{[t('离线播报','Speech'),t('红光警报','Red alert'),t('输入解除','Type to clear')].map((a,i)=><span key={i}>{i>0&&<ChevronRight size={14}/>}{a}</span>)}</div>
+ {s.perStatePhrases&&<TestLevel s={s} level={level} select={selectLevel} phrase={phrase}/>}
  <p className="hint my-5">{s.muted?t('静音已开启。本次仅测试画面和文字解除。','Muted. This test checks visuals and dismissal only.'):t('测试将播放语音，随后覆盖全部屏幕和任务栏。请先调低音量。','The test plays speech, then covers all displays and taskbars. Start at low volume.')}</p>
- <Button className="w-full" variant="danger-soft" isDisabled={working||!!view.busy||!s.phrase.trim()} onPress={()=>play('test')}><Scan/>{t('测试完整流程','Test full sequence')}</Button>
+ <Button className="w-full" variant="danger-soft" isDisabled={working||!!view.busy||!validPhrase(phrase)} onPress={()=>test(s.perStatePhrases?level:undefined)}><Scan/>{t('测试完整流程','Test full sequence')}</Button>
  <p className="hint text-center mt-3">{t('紧急退出可按住 Esc 3 秒或按 Alt + F4','Hold Esc for 3 seconds or use Alt + F4 to exit')}</p>
  </aside></div>
 }
 
-function Workspace({view}:{view:AppView}){
- const [s,set]=useState(view.saved.settings)
+type EventDraft={data:Settings,base:Settings,retimed:boolean}
+function Workspace({view,cache}:{view:AppView,cache:Map<number,EventDraft>}){
+ const {id:eventId}=view.saved
+ const [s,set]=useState(()=>cache.get(eventId)?.data??view.saved.settings)
  const [page,nav]=useState(0)
  useEffect(()=>{
   if((page===1||page===2)&&view.voiceReady)void call('warm_voice').catch(()=>{})
  },[page,view.voiceReady])
- const [retimed,setRetimed]=useState(false)
+ const [retimed,setRetimed]=useState(()=>cache.get(eventId)?.retimed??false)
  const [notice,error]=useState('')
  const [info,tell]=useState('')
  const [pending,setPending]=useState(false)
  const [working,setWorking]=useState(false)
- const previous=useRef(view.saved.settings)
+ const previous=useRef(cache.get(eventId)?.base??view.saved.settings)
+ useLayoutEffect(()=>{
+   cache.set(eventId,{data:s,base:view.saved.settings,retimed})
+ },[cache,eventId,s,retimed,view.saved.settings])
+ const drafts=new Map(Array.from(cache,([id,draft])=>[id,draft.data] as const))
+ drafts.set(eventId,s)
+ async function manage(action:'select'|'add'|'remove',id?:number){
+   if(working||pending)return
+   setPending(true);error('')
+   try{
+     await call('manage_event',{action,eventId:id})
+     if(action==='remove'&&id!==undefined)cache.delete(id)
+   }catch(err){error(String(err))}
+   finally{setPending(false)}
+ }
  const running=view.saved.running
  const keep=running&&!retimed
  const settings=view.saved.settings
@@ -177,20 +197,21 @@ function Workspace({view}:{view:AppView}){
  function draft(){
   const plan={...s.plan}
   if(!keep){plan.startedAt=Date.now();if(s.byDuration)plan.deadline=plan.startedAt+s.duration*1000}
-  return {...s,plan,steps:s.steps.filter(a=>a.text.trim())}
+  return {...s,plan,steps:s.steps.filter(a=>a.text.trim()),phrase:s.phrase.trim(),
+    phrasesByState:s.phrasesByState?s.phrasesByState.map(x=>x.trim()) as Settings['phrasesByState']:null}
  }
  async function save(start:boolean){
   const data=draft()
   setPending(true);error('')
-  try{await call('persist',{settings:data,start,keep});setRetimed(false);set(data);tell(t('设置已保存','Saved'))}
+  try{await call('persist',{settings:data,start,keep,eventId});setRetimed(false);set(data);tell(t('设置已保存','Saved'))}
   catch(err){error(String(err))}finally{setPending(false)}
  }
- function play(kind:string,id='',text='',voice=s.voice){
+ function play(kind:string,id='',text='',voice=s.voice,testLevel?:AlertLevel){
   error('');tell('')
-  void call('preview',{settings:{...draft(),voice},kind,id,text,keep}).catch(e=>error(String(e)))
+  void call('preview',{settings:{...draft(),voice},kind,id,text,keep,testLevel}).catch(e=>error(String(e)))
  }
  const menu=[{label:t('倒计时','Countdown'),icon:Clock3},{label:t('提醒文案','Reminders'),icon:MessageSquareText},{label:t('离线语音','Offline voice'),icon:AudioLines},{label:t('全屏警报','Screen alert'),icon:BellRing}]
- const props={s,view,change,play,error,keep,working:working||pending,setWorking}
+ const props={s,view,change,play,error,keep,working:working||pending,setWorking,test:(level?:AlertLevel)=>play('test','','',s.voice,level)}
  const Page=[Timing,CardEditor,Speech,AlarmSettings][page]
  return <div className="app bg-background text-foreground">
   <div className="chrome" data-tauri-drag-region="">
@@ -198,18 +219,21 @@ function Workspace({view}:{view:AppView}){
    <div className="system"><button aria-label={t('最小化','Minimize')} onClick={()=>win?.minimize()}><Minus/></button><button aria-label={t('最大化','Maximize')} onClick={()=>win?.toggleMaximize()}><Square/></button><button aria-label={t('隐藏到托盘','Hide to tray')} title={t('隐藏到托盘，右键托盘图标可退出','Hide to tray. Right-click the tray icon to quit.')} onClick={()=>act('close')}><X/></button></div>
   </div>
   <div className="layout">
-  <nav>{menu.map((item,i)=><button key={i} disabled={working} aria-current={i===page?'page':undefined} onClick={()=>{nav(i);error('')}}>
+  <nav>
+   <EventSwitcher view={view} drafts={drafts} disabled={working||pending||!!view.busy}
+    select={id=>void manage('select',id)} add={()=>void manage('add')} remove={id=>void manage('remove',id)}/>
+   {menu.map((item,i)=><button key={i} disabled={working} aria-current={i===page?'page':undefined} onClick={()=>{nav(i);error('')}}>
     {i===page&&<motion.div layoutId="selected" className="nav-mark" transition={{duration:.2}}/>}
     <item.icon/>{item.label}</button>)}
     <div className="flex-1"/>
     <button className="lang" onClick={()=>{error('');tell('');void call('set_language',{language:en?'zh':'en'}).catch(err=>error(String(err)))}}><Languages/>{t('English','简体中文')}</button>
-    <div className="version">OnTheBrinkOfDisaster<br/>v2.3.0</div>
+    <div className="version">OnTheBrinkOfDisaster<br/>v2.4.0</div>
   </nav>
   <main><motion.div key={page} initial={{opacity:.55,y:3}} animate={{opacity:1,y:0}} transition={{duration:.16}} className="page bg-surface"><Page {...props}/></motion.div>
    <footer className="actions">
     {view.busy?<><span className="status"><AudioLines/>{view.busy==='test'?t('正在演练','Testing'):view.busy==='formal'?t('正在提醒','Reminder active'):t('正在准备或播放声音…','Preparing or playing audio…')}</span>{view.busy!=='formal'&&<Button variant="secondary" onPress={()=>call('stop_preview')}><Square/>{t('停止','Stop')}</Button>}</>:
     <><div className={'status '+(notice?'text-danger':'')} role="status" title={notice}>{!notice&&<AlarmClock/>}<span>{notice||info||(keep?(view.nextAt?t('下次提醒','Next reminder')+' · '+datePart(view.nextAt)+' '+displayTime(view.nextAt):t('已超时，等待确认','Overdue · awaiting confirmation')):running?t('将按新时间重新计时','Timer will restart'):t('开始后，时钟将置顶显示在桌面。','The clock stays on top when started.'))}</span></div>
-    {running?<Button variant="danger-soft" onPress={()=>act('complete')}>{t('结束计时','Finish')}</Button>:<Button variant="secondary" isDisabled={pending||working} onPress={()=>save(false)}>{t('保存设置','Save settings')}</Button>}
+    {running?<Button variant="danger-soft" onPress={()=>void act('complete',undefined,eventId).catch(err=>error(String(err)))}>{t('结束计时','Finish')}</Button>:<Button variant="secondary" isDisabled={pending||working} onPress={()=>save(false)}>{t('保存设置','Save settings')}</Button>}
     <Button isDisabled={pending||working} onPress={()=>save(true)}>{running?<Check/>:<Play/>}{keep?t('应用更改','Apply changes'):running?t('重新开始','Restart'):t('开始倒计时','Start countdown')}</Button></>}
    </footer>
   </main></div>
@@ -217,5 +241,6 @@ function Workspace({view}:{view:AppView}){
 }
 export function Editor(){
  const view=useView()
- return view?<Workspace view={view}/>:null
+ const cache=useRef(new Map<number,EventDraft>())
+ return view?<Workspace key={view.saved.id} view={view} cache={cache.current}/>:null
 }

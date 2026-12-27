@@ -2,13 +2,19 @@
 mod alarm;
 mod config;
 mod desktop;
+mod dismissal;
+mod events;
+mod schedule;
+use events::{end_task, select_event};
+use schedule::schedule;
+use std::collections::HashMap;
 mod instance;
 mod preview_clock;
 mod rules;
 mod sounds;
 mod startup;
 mod voice;
-use config::{compose, now, Saved, Settings};
+use config::{compose, now, AlertLevel, Saved, Settings};
 use serde::Serialize;
 use std::{
     sync::{
@@ -16,7 +22,6 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::Duration,
 };
 use tauri::{
     menu::{Menu, MenuItem},
@@ -42,6 +47,7 @@ struct Alert {
     title: String,
     next_step: String,
     phrase: String,
+    level: Option<AlertLevel>,
     deadline: i64,
     test: bool,
     warning: String,
@@ -57,7 +63,9 @@ struct View {
     voice_ready: bool,
     next_at: Option<i64>,
 }
+#[derive(Default)]
 struct Inner {
+    owner: Option<u32>,
     saved: Saved,
     // This flag only controls sound for one reminder. Dismissal and
     // cancellation use the ticket and must never be implied by muting.
@@ -65,14 +73,20 @@ struct Inner {
     ticket: u64,
     busy: String,
     alert: Option<Alert>,
-    warmed: Option<(usize, i64)>,
+    warmed: HashMap<u32, (usize, i64)>,
     last_write: i64,
 }
 impl Inner {
-    fn toggle_mute(&mut self) {
-        self.saved.settings.muted = !self.saved.settings.muted;
-        self.warmed = None;
-        if self.saved.settings.muted && matches!(self.busy.as_str(), "formal" | "test") {
+    fn toggle_mute(&mut self, id: u32) {
+        let Some(event) = self.saved.event_mut(id) else {
+            return;
+        };
+        event.settings.muted = !event.settings.muted;
+        self.warmed.remove(&id);
+        if event.settings.muted
+            && self.owner == Some(id)
+            && matches!(self.busy.as_str(), "formal" | "test")
+        {
             self.muted.store(true, Ordering::Release);
         }
     }
@@ -202,11 +216,11 @@ fn cancel(app: &AppHandle, only_test: bool) {
     }
     i.ticket += 1;
     i.busy.clear();
-    let showing = i.alert.take().is_some();
-    drop(i);
-    if showing {
+    i.owner = None;
+    if i.alert.take().is_some() {
         alarm::hide(app)
     }
+    drop(i);
     refresh(app);
 }
 #[tauri::command]
@@ -249,10 +263,19 @@ fn remove_alarm_sound(app: AppHandle, e: State<Engine>, id: String) -> Result<()
     if !i.busy.is_empty() {
         return Err("当前提醒尚未结束。".into());
     }
-    if !id.is_empty() && i.saved.settings.alarm_sound == id {
+    if !id.is_empty()
+        && i.saved
+            .events()
+            .any(|event| event.settings.alarm_sound == id)
+    {
         // Switch only the saved selection, never persist unrelated draft changes.
         let mut next = i.saved.clone();
-        next.settings.alarm_sound.clear();
+        for event in next
+            .events_mut()
+            .filter(|event| event.settings.alarm_sound == id)
+        {
+            event.settings.alarm_sound.clear();
+        }
         config::save(&next)?;
         if let Err(err) = sounds::remove(&id) {
             config::save(&i.saved)?;
@@ -294,36 +317,19 @@ fn release_alert(
     if !i
         .alert
         .as_ref()
-        .is_some_and(|a| a.token == token && (emergency || a.phrase == value))
+        .is_some_and(|a| a.accepts(token, &value, emergency))
     {
         return false;
     }
     i.ticket += 1;
     i.alert = None;
     i.busy.clear();
-    drop(i);
+    i.owner = None;
+    // Signal this session before the scheduler may start the next event.
     alarm::hide(&app);
+    drop(i);
     refresh(&app);
     true
-}
-fn end_task(app: &AppHandle) {
-    preview_clock::dismiss(app);
-    let e = app.state::<Engine>();
-    let mut i = e.inner.lock().unwrap();
-    if i.alert.is_some() {
-        return;
-    }
-    i.saved.running = false;
-    i.saved.checked = None;
-    i.warmed = None;
-    let saved = config::save(&i.saved);
-    drop(i);
-    cancel(app, false);
-    desktop::place(app, false);
-    desktop::open(app);
-    if let Err(err) = saved {
-        notify(app, &err)
-    }
 }
 fn close_editor(app: &AppHandle) {
     // The same editor stays alive in the tray, including any unsaved draft.
@@ -341,7 +347,7 @@ fn quit(app: &AppHandle) {
     cancel(app, false);
     {
         let i = e.inner.lock().unwrap();
-        if i.saved.running {
+        if i.saved.any_running() {
             let _ = config::save(&i.saved);
         }
     }
@@ -356,10 +362,19 @@ fn persist(
     mut settings: Settings,
     start: bool,
     keep: bool,
+    event_id: Option<u32>,
 ) -> Result<(), String> {
     let mut i = e.inner.lock().unwrap();
     if i.busy == "formal" || i.busy == "test" {
         return Err("请在当前提醒结束后保存。".into());
+    }
+    if event_id.is_some_and(|id| id != i.saved.id) {
+        return Err(if i.saved.language == "en" {
+            "The active event changed. Please try again."
+        } else {
+            "当前事件已切换，请重新保存。"
+        }
+        .into());
     }
     let time = now();
     let same = keep && i.saved.running;
@@ -372,7 +387,7 @@ fn persist(
             settings.plan.deadline = time + settings.duration.clamp(0, 999 * 86400 + 1) * 1000;
         }
     }
-    settings.phrase = settings.phrase.trim().into();
+    settings.trim_phrases();
     settings.plan.title = settings.plan.title.trim().into();
     settings.plan.next_step = config::active_step(&settings);
     config::validate(&settings)?;
@@ -388,20 +403,25 @@ fn persist(
     }
     let mut next = i.saved.clone();
     next.running = start;
+    if !same || !start || next.settings.plan.reminders != settings.plan.reminders {
+        next.pending = None;
+    }
     next.settings = settings;
     if !same {
         next.checked = if start { Some(time - 1) } else { None };
     }
     config::save(&next)?;
     i.saved = next;
-    i.warmed = None;
+    let id = i.saved.id;
+    i.warmed.remove(&id);
     i.ticket += 1;
     i.busy.clear();
+    i.owner = None;
     drop(i);
     preview_clock::dismiss(&app);
     refresh(&app);
+    desktop::place(&app, false);
     if start {
-        desktop::place(&app, false);
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.hide();
         }
@@ -455,36 +475,66 @@ fn finish_job(app: &AppHandle, ticket: u64, msg: Option<String>) {
     }
     i.alert = None;
     i.busy.clear();
+    i.owner = None;
     drop(i);
     refresh(app);
     if let Some(text) = msg {
         notify(app, &text)
     }
 }
-fn play(
-    app: &AppHandle,
-    s: Settings,
-    text: String,
-    kind: &str,
-    sample: bool,
-) -> Result<(), String> {
+#[derive(Clone, Copy)]
+enum Playback {
+    Sample,
+    Siren,
+    Line,
+    Test(AlertLevel),
+    Formal(schedule::Due),
+}
+fn play(app: &AppHandle, s: Settings, text: String, playback: Playback) -> Result<(), String> {
     let e = app.state::<Engine>();
-    let kind_siren = kind == "siren";
-    let test = kind == "test";
-    let formal = kind == "formal";
+    let kind = match playback {
+        Playback::Sample => "sample",
+        Playback::Siren => "siren",
+        Playback::Line => "line",
+        Playback::Test(_) => "test",
+        Playback::Formal(_) => "formal",
+    };
+    let sample = matches!(playback, Playback::Sample);
+    let kind_siren = matches!(playback, Playback::Siren);
+    let formal = matches!(playback, Playback::Formal(_));
+    let test_level = if let Playback::Test(level) = playback {
+        Some(level)
+    } else {
+        None
+    };
+    let test = test_level.is_some();
     let mut i = e.inner.lock().unwrap();
-    if formal && (!i.saved.running || s.plan.started_at != i.saved.settings.plan.started_at) {
-        return Ok(());
-    }
     if i.busy == "formal" || (!formal && i.busy == "test") {
         return Err("当前提醒尚未结束。".into());
     }
+    let owner = if let Playback::Formal(job) = playback {
+        let Some(event) = i.saved.event_mut(job.id) else {
+            return Ok(());
+        };
+        if !event.running
+            || event.pending != Some((job.index, job.at))
+            || event.settings.plan.started_at != s.plan.started_at
+        {
+            return Ok(());
+        }
+        event.pending = None;
+        let _ = config::save(&i.saved);
+        job.id
+    } else {
+        i.saved.id
+    };
+    i.owner = Some(owner);
     let replacing = i.alert.take().is_some();
     i.ticket += 1;
     let ticket = i.ticket;
     i.busy = kind.into();
     let muted = Arc::new(AtomicBool::new(if formal {
-        i.saved.settings.muted
+        s.muted
     } else {
         test && s.muted
     }));
@@ -553,18 +603,7 @@ fn play(
         if i.ticket != ticket {
             return;
         }
-        i.alert = Some(Alert {
-            token: ticket,
-            title: s.plan.title.clone(),
-            next_step: compose(&s)
-                .map(|p| p.next_step)
-                .unwrap_or_else(|_| config::active_step(&s)),
-            phrase: s.phrase.clone(),
-            deadline: s.plan.deadline,
-            test,
-            warning,
-            input: String::new(),
-        });
+        i.alert = Some(Alert::open(&s, ticket, test_level, warning, now()));
         drop(i);
         refresh(&app);
         let result = alarm::show(&app, s.volume, samples, s.pulse, muted);
@@ -589,6 +628,7 @@ fn preview(
     id: String,
     text: String,
     keep: bool,
+    test_level: Option<AlertLevel>,
 ) -> Result<(), String> {
     if settings.voice.is_empty()
         || !settings
@@ -599,42 +639,28 @@ fn preview(
         return Err("请选择音色。".into());
     }
     if kind == "siren" {
-        return play(&app, settings, String::new(), "siren", false);
+        return play(&app, settings, String::new(), Playback::Siren);
     }
     if kind == "sample" {
-        return play(&app, settings, String::new(), "sample", true);
+        return play(&app, settings, String::new(), Playback::Sample);
     }
     if kind == "line" {
         if text.trim().is_empty() {
             return Err("请输入试听内容。".into());
         }
-        return play(&app, settings, text, "line", false);
+        return play(&app, settings, text, Playback::Line);
     }
-    let mut p = compose(&settings)?;
-    let r = if kind == "test" {
-        settings.phrase = settings.phrase.trim().into();
-        if settings.phrase.is_empty() || settings.phrase.chars().count() > 80 {
-            return Err("请填写解除提醒时需要输入的文字。".into());
-        }
-        p.reminders
-            .iter()
-            .filter(|r| r.before > 0)
-            .min_by_key(|r| r.before)
-            .or_else(|| p.reminders.iter().find(|r| r.before == 0))
-    } else {
-        p.reminders.iter().find(|r| r.id == id)
-    }
-    .ok_or("未找到对应的提醒。")?;
     let t = now();
     if kind == "test" {
-        let start = p.started_at;
-        let deadline = p.deadline;
-        p.deadline = t + r.before.clamp(0, 999 * 86400) * 1000;
-        p.started_at = p
-            .deadline
-            .saturating_sub(deadline.saturating_sub(start).max(1000));
-        settings.plan.deadline = p.deadline;
+        let (msg, level) = dismissal::rehearsal(&mut settings, test_level, t)?;
+        return play(&app, settings, msg, Playback::Test(level));
     }
+    let p = compose(&settings)?;
+    let r = p
+        .reminders
+        .iter()
+        .find(|r| r.id == id)
+        .ok_or("未找到对应的提醒。")?;
     let at = if r.before < 0 {
         p.started_at.saturating_add(r.interval.saturating_mul(1000))
     } else {
@@ -662,78 +688,7 @@ fn preview(
         at
     };
     let msg = rules::render(&p, r, at)?;
-    play(
-        &app,
-        settings,
-        msg,
-        if kind == "test" { "test" } else { "line" },
-        false,
-    )
-}
-fn schedule(app: AppHandle) {
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_millis(90));
-        let e = app.state::<Engine>();
-        if e.closing.load(Ordering::Acquire) {
-            break;
-        }
-        let t = now();
-        let mut i = e.inner.lock().unwrap();
-        if !i.saved.running {
-            continue;
-        }
-        let due = rules::due(&i.saved.settings.plan, i.saved.checked, t);
-        i.saved.checked = Some(t.max(i.saved.checked.unwrap_or(t)));
-        if due.is_some() || (t - i.last_write >= 30000 && t <= i.saved.settings.plan.deadline) {
-            let _ = config::save(&i.saved);
-            i.last_write = t;
-        }
-        if let Some((index, at)) = due {
-            let s = i.saved.settings.clone();
-            if i.busy == "formal" && at == s.plan.deadline && i.alert.is_none() {
-                i.ticket += 1;
-                i.busy.clear();
-                i.warmed = None;
-            }
-            let already = i.busy == "formal";
-            drop(i);
-            let _ = app.emit_to("clock", "pulse", ());
-            refresh(&app);
-            if already {
-                continue;
-            }
-            match compose(&s).and_then(|p| {
-                rules::render(&p, &p.reminders[index], if t - at < 1000 { at } else { t })
-            }) {
-                Ok(text) => {
-                    let _ = play(&app, s, text, "formal", false);
-                }
-                Err(err) => notify(&app, &err),
-            }
-            continue;
-        }
-        if !i.saved.settings.muted && i.busy.is_empty() && t < i.saved.settings.plan.deadline {
-            if let Some((index, at)) = rules::next_due(&i.saved.settings.plan, t) {
-                if i.warmed != Some((index, at)) && at - t <= 180000 {
-                    i.warmed = Some((index, at));
-                    let s = i.saved.settings.clone();
-                    drop(i);
-                    let app = app.clone();
-                    thread::spawn(move || {
-                        if let Ok(text) =
-                            compose(&s).and_then(|p| rules::render(&p, &p.reminders[index], at))
-                        {
-                            let e = app.state::<Engine>();
-                            let _ = e.voice.prepare_if(&text, &s.voice, s.rhythm(), || {
-                                let i = e.inner.lock().unwrap();
-                                i.saved.running && i.warmed == Some((index, at))
-                            });
-                        }
-                    });
-                }
-            }
-        }
-    });
+    play(&app, settings, msg, Playback::Line)
 }
 #[cfg(test)]
 mod reminder_tests {
@@ -746,11 +701,12 @@ mod reminder_tests {
             ticket: 7,
             busy: "formal".into(),
             alert: None,
-            warmed: Some((1, 10)),
+            owner: Some(1),
+            warmed: HashMap::from([(1, (1, 10))]),
             last_write: 0,
         };
         let playback = Arc::clone(&state.muted);
-        state.toggle_mute();
+        state.toggle_mute(1);
         assert!(playback.load(Ordering::Acquire));
         assert_eq!(state.ticket, 7);
         assert_eq!(state.busy, "formal");
@@ -759,14 +715,15 @@ mod reminder_tests {
             title: String::new(),
             next_step: String::new(),
             phrase: "ok".into(),
+            level: None,
             deadline: 123,
             test: false,
             warning: String::new(),
             input: "o".into(),
         });
-        state.toggle_mute();
+        state.toggle_mute(1);
         assert!(!state.saved.settings.muted);
-        state.toggle_mute();
+        state.toggle_mute(1);
         assert_eq!(state.alert.as_ref().unwrap().input, "o");
         assert_eq!(state.ticket, state.alert.as_ref().unwrap().token);
     }
@@ -790,7 +747,8 @@ fn main() {
             ticket: 0,
             busy: String::new(),
             alert: None,
-            warmed: None,
+            owner: None,
+            warmed: HashMap::new(),
             last_write: 0,
         }),
         voice: Voice::new(config::home().join("speech")),
@@ -812,8 +770,12 @@ fn main() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| {
-                    let _ =
-                        desktop::window_action(app.clone(), event.id().as_ref().to_string(), None);
+                    let _ = desktop::window_action(
+                        app.clone(),
+                        event.id().as_ref().to_string(),
+                        None,
+                        None,
+                    );
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -833,7 +795,7 @@ fn main() {
             let (running, en) = {
                 let i = app.state::<Engine>();
                 let j = i.inner.lock().unwrap();
-                (j.saved.running, j.saved.language == "en")
+                (j.saved.any_running(), j.saved.language == "en")
             };
             localize(&app, en);
             if running {
@@ -858,7 +820,8 @@ fn main() {
                         cancel(app, false);
                     } else if w.label() == "clock-preview" {
                         preview_clock::dismiss(app);
-                    } else if w.label() == "clock" {
+                    } else if let Some(id) = desktop::clock_id(w.label()) {
+                        let _ = select_event(app, id);
                         desktop::open(app);
                     } else {
                         close_editor(app);
@@ -869,10 +832,13 @@ fn main() {
                 {
                     preview_clock::dismiss(app);
                 }
-                WindowEvent::Moved(pos) if w.label() == "clock" => {
-                    if let Ok(mut i) = app.state::<Engine>().inner.try_lock() {
-                        if i.saved.running {
-                            i.saved.position = Some((pos.x, pos.y));
+                WindowEvent::Moved(pos) => {
+                    if let Some(id) = desktop::clock_id(w.label()) {
+                        if let Ok(mut i) = app.state::<Engine>().inner.try_lock() {
+                            if let Some(event) = i.saved.event_mut(id).filter(|event| event.running)
+                            {
+                                event.position = Some((pos.x, pos.y));
+                            }
                         }
                     }
                 }
@@ -881,6 +847,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            events::manage_event,
             example,
             translate,
             set_language,

@@ -1,7 +1,7 @@
 import {createRoot} from 'react-dom/client'
 import {useEffect,useRef,useState} from 'react'
 import {ShieldAlert,ArrowRight,CornerDownLeft} from 'lucide-react'
-import {call,t,win,useView,on,type Alarm} from './model'
+import {alertLabel,call,t,win,useView,on,type Alarm} from './model'
 import {Clock} from './Flip'
 import {Editor} from './Editor'
 import {DesktopPreview} from './DesktopPreview'
@@ -38,7 +38,7 @@ function Prompt({a}:{a:Alarm}){
  return <div className="alarm-wrap" onMouseDown={e=>{if(!(e.target as Element).closest('button,input'))input.current?.focus()}}>
   <section className="alarm-console">
    <div className="alert-stripe"/>
-   <div className="alarm-id"><ShieldAlert size={20}/> {a.test?t('演练模式','DRILL MODE'):t('一级警报','LEVEL 01')}<span>ON THE BRINK &nbsp; / &nbsp; {a.test?'DRILL':'ALERT'}</span></div>
+   <div className="alarm-id"><ShieldAlert size={20}/> {a.test?t('演练模式','DRILL MODE'):t('一级警报','LEVEL 01')}{a.level&&' · '+alertLabel(a.level)}<span>ON THE BRINK &nbsp; / &nbsp; {a.test?'DRILL':'ALERT'}</span></div>
    <h1>{a.title}</h1>
    <p><ArrowRight size={18}/><b>{a.nextStep}</b></p>
    <div className="code-panel">

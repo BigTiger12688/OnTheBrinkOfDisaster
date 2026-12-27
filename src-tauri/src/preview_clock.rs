@@ -60,11 +60,14 @@ fn size(scale: f64, dpi: f64) -> (i32, i32) {
 fn placement(app: &AppHandle, main: &WebviewWindow, scale: f64) -> Result<RECT, String> {
     let mut controls = bounds(main).unwrap_or_default();
     controls.left += (controls.right - controls.left) * 55 / 100;
-    let clock = app
-        .get_webview_window("clock")
-        .filter(|w| w.is_visible().unwrap_or(false))
-        .and_then(|w| bounds(&w))
-        .unwrap_or_default();
+    let clocks: Vec<_> = app
+        .webview_windows()
+        .into_values()
+        .filter(|w| {
+            crate::desktop::clock_id(w.label()).is_some() && w.is_visible().unwrap_or(false)
+        })
+        .filter_map(|w| bounds(&w))
+        .collect();
     let current = main.current_monitor().ok().flatten().map(|m| *m.position());
     let mut screens = app.available_monitors().map_err(|e| e.to_string())?;
     screens.sort_by_key(|m| Some(*m.position()) != current);
@@ -100,7 +103,9 @@ fn placement(app: &AppHandle, main: &WebviewWindow, scale: f64) -> Result<RECT, 
                 i64::from(w) * i64::from(h)
             };
             let clipped = r.right > left + width || r.bottom > top + height;
-            let cost = overlap(controls) + overlap(clock) + if clipped { 1_i64 << 40 } else { 0 };
+            let cost = overlap(controls)
+                + clocks.iter().copied().map(overlap).sum::<i64>()
+                + if clipped { 1_i64 << 40 } else { 0 };
             if cost == 0 {
                 return Ok(corner(scale, right, bottom));
             }

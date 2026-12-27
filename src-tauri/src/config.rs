@@ -2,7 +2,9 @@ use crate::rules::{self, Plan, Reminder};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     fs,
+    ops::{Deref, DerefMut},
     path::{Path, PathBuf},
 };
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -10,6 +12,21 @@ pub struct Step {
     pub text: String,
     pub done: bool,
 }
+
+// The discriminants are the persisted positions in phrasesByState.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertLevel {
+    Normal = 0,
+    Soon = 1,
+    Urgent = 2,
+    Overdue = 3,
+}
+
+impl AlertLevel {
+    const ALL: [Self; 4] = [Self::Normal, Self::Soon, Self::Urgent, Self::Overdue];
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -25,6 +42,8 @@ pub struct Settings {
     pub alarm_sound: String,
     pub pulse: bool,
     pub phrase: String,
+    pub per_state_phrases: bool,
+    pub phrases_by_state: Option<[String; 4]>,
     pub scale: f64,
     pub soon_before: i64,
     pub urgent_before: i64,
@@ -92,6 +111,8 @@ impl Default for Settings {
             alarm_sound: String::new(),
             pulse: true,
             phrase: "我现在就开始".into(),
+            per_state_phrases: false,
+            phrases_by_state: None,
             scale: 0.84,
             soon_before: 3600,
             urgent_before: 600,
@@ -101,15 +122,174 @@ impl Default for Settings {
         }
     }
 }
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+
+impl Settings {
+    pub fn alert_level(&self, remaining_seconds: i64) -> AlertLevel {
+        if remaining_seconds <= 0 {
+            AlertLevel::Overdue
+        } else if remaining_seconds <= self.urgent_before {
+            AlertLevel::Urgent
+        } else if remaining_seconds <= self.soon_before {
+            AlertLevel::Soon
+        } else {
+            AlertLevel::Normal
+        }
+    }
+
+    pub fn dismissal_phrase(&self, level: AlertLevel) -> &str {
+        if self.per_state_phrases {
+            if let Some(phrases) = &self.phrases_by_state {
+                return &phrases[level as usize];
+            }
+        }
+        &self.phrase
+    }
+
+    pub fn trim_phrases(&mut self) {
+        self.phrase = self.phrase.trim().to_owned();
+        if let Some(phrases) = &mut self.phrases_by_state {
+            for phrase in phrases {
+                *phrase = phrase.trim().to_owned();
+            }
+        }
+    }
+
+    pub fn validate_phrase(&self, level: AlertLevel) -> Result<(), String> {
+        let phrase = self.dismissal_phrase(level);
+        if phrase.trim().is_empty()
+            || phrase.chars().count() > 80
+            || phrase.contains(['\n', '\r', '\t', '\u{85}', '\u{2028}', '\u{2029}'])
+        {
+            return Err("请填写 1 到 80 字的解除文字。".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub struct Saved {
-    pub language: String,
+pub struct Event {
+    pub id: u32,
     pub settings: Settings,
     pub running: bool,
     pub position: Option<(i32, i32)>,
     pub checked: Option<i64>,
+    pub pending: Option<(usize, i64)>,
 }
+
+impl Default for Event {
+    fn default() -> Self {
+        Self {
+            id: 1,
+            settings: Settings::default(),
+            running: false,
+            position: None,
+            checked: None,
+            pending: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Saved {
+    pub language: String,
+    // Retain the original single-event keys at the root of config.json.
+    #[serde(flatten)]
+    pub active: Event,
+    pub others: Vec<Event>,
+    pub next_id: u32,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            language: String::new(),
+            active: Event::default(),
+            others: Vec::new(),
+            next_id: 2,
+        }
+    }
+}
+
+impl Deref for Saved {
+    type Target = Event;
+    fn deref(&self) -> &Self::Target {
+        &self.active
+    }
+}
+
+impl DerefMut for Saved {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.active
+    }
+}
+
+impl Saved {
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        std::iter::once(&self.active).chain(&self.others)
+    }
+
+    pub fn events_mut(&mut self) -> impl Iterator<Item = &mut Event> {
+        std::iter::once(&mut self.active).chain(&mut self.others)
+    }
+
+    pub fn event(&self, id: u32) -> Option<&Event> {
+        self.events().find(|e| e.id == id)
+    }
+
+    pub fn event_mut(&mut self, id: u32) -> Option<&mut Event> {
+        self.events_mut().find(|e| e.id == id)
+    }
+
+    pub fn any_running(&self) -> bool {
+        self.events().any(|e| e.running)
+    }
+
+    pub fn select(&mut self, id: u32) -> bool {
+        if self.active.id == id {
+            return true;
+        }
+        let Some(event) = self.others.iter_mut().find(|e| e.id == id) else {
+            return false;
+        };
+        std::mem::swap(&mut self.active, event);
+        self.others.sort_unstable_by_key(|event| event.id);
+        true
+    }
+
+    /// Zero is reserved for ID exhaustion and is never assigned to an event.
+    pub fn add(&mut self, settings: Settings) -> u32 {
+        let id = self
+            .events()
+            .fold(self.next_id.max(2), |n, e| n.max(e.id.saturating_add(1)));
+        let Some(next) = id.checked_add(1) else {
+            return 0;
+        };
+        self.next_id = next;
+        let event = Event {
+            id,
+            settings,
+            ..Event::default()
+        };
+        self.others.push(std::mem::replace(&mut self.active, event));
+        self.others.sort_unstable_by_key(|event| event.id);
+        id
+    }
+
+    pub fn remove(&mut self, id: u32) -> bool {
+        if self.others.is_empty() || self.event(id).is_none_or(|e| e.running) {
+            return false;
+        }
+        if self.active.id == id {
+            self.active = self.others.remove(0);
+        } else {
+            self.others.retain(|e| e.id != id);
+        }
+        true
+    }
+}
+
 pub fn now() -> i64 {
     Local::now().timestamp_millis()
 }
@@ -192,12 +372,10 @@ pub fn validate(s: &Settings) -> Result<(), String> {
     {
         return Err("临近时间必须大于紧急时间，紧急时间至少 1 秒。".into());
     }
-    if s.strong
-        && (s.phrase.trim().is_empty()
-            || s.phrase.chars().count() > 80
-            || s.phrase.contains(['\n', '\t', '\r']))
-    {
-        return Err("请填写 1 到 80 字的解除文字。".into());
+    if s.strong {
+        for level in AlertLevel::ALL {
+            s.validate_phrase(level)?;
+        }
     }
     if s.volume > 100
         || !(0.45..=1.65).contains(&s.scale)
@@ -268,16 +446,82 @@ fn load_in(dir: &Path, legacy: Option<&Path>, user_ui_language: impl FnOnce() ->
             return Saved::default();
         }
     };
-    {
-        if let Ok(s) = serde_json::from_slice::<Saved>(&bytes) {
-            if validate(&s.settings).is_ok() {
-                return s;
-            }
-        }
+    let (saved, damaged) = decode_events(&bytes);
+    if damaged {
         let _ = fs::copy(&file, dir.join(format!("config.{}.bak", now())));
-        Saved::default()
     }
+    saved
 }
+
+// Decode one event at a time. A malformed entry must not reset other timers.
+// The first surviving event becomes active if the selected one is corrupt.
+fn decode_events(bytes: &[u8]) -> (Saved, bool) {
+    use serde_json::Value;
+    let Ok(Value::Object(mut root)) = serde_json::from_slice(bytes) else {
+        return (Saved::default(), true);
+    };
+    let mut damaged = false;
+    let others = match root.remove("others") {
+        Some(Value::Array(events)) => events,
+        None => Vec::new(),
+        _ => {
+            damaged = true;
+            Vec::new()
+        }
+    };
+    let mut saved = Saved::default();
+    if let Some(Value::String(language)) = root.remove("language") {
+        saved.language = language;
+    }
+    if let Some(value) = root.remove("nextId") {
+        match serde_json::from_value::<u32>(value) {
+            Ok(n) if n >= 2 => saved.next_id = n,
+            _ => damaged = true,
+        }
+    }
+    let mut ids = BTreeSet::new();
+    let mut valid = Vec::new();
+    for entry in std::iter::once(Value::Object(root)).chain(others) {
+        if !entry["settings"].is_object() {
+            damaged = true;
+            continue;
+        }
+        let Ok(mut event) = serde_json::from_value::<Event>(entry) else {
+            damaged = true;
+            continue;
+        };
+        saved.next_id = saved.next_id.max(event.id.saturating_add(1));
+        if validate(&event.settings).is_err() {
+            damaged = true;
+            continue;
+        }
+        if event.pending.is_some_and(|(index, _)| {
+            !event.running || index >= event.settings.plan.reminders.len()
+        }) {
+            event.pending = None;
+            damaged = true;
+        }
+        if event.id == 0 || !ids.insert(event.id) {
+            // Assign replacement IDs only after accounting for all original IDs.
+            event.id = 0;
+            damaged = true;
+        }
+        valid.push(event);
+    }
+    let mut events = valid.into_iter().filter_map(|mut event| {
+        if event.id == 0 {
+            event.id = saved.next_id;
+            saved.next_id = saved.next_id.checked_add(1)?;
+        }
+        Some(event)
+    });
+    if let Some(active) = events.next() {
+        saved.active = active;
+        saved.others = events.collect();
+    }
+    (saved, damaged)
+}
+
 // Read legacy configuration once. Never overwrite the old application's files or start its timer.
 fn import_legacy(s: &mut Saved, bytes: &[u8]) {
     if let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) {
@@ -337,6 +581,245 @@ fn import_legacy(s: &mut Saved, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn first_upgrade_reads_flat_timer_without_overwriting_it() {
+        let dir = std::env::temp_dir().join(format!("brink-flat-{}-{}", std::process::id(), now()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("config.json");
+        let mut original = Settings::default();
+        original.plan.title = "正在运行的旧事件".into();
+        original.per_state_phrases = true;
+        original.phrases_by_state = Some(["一", "二", "三", "四"].map(String::from));
+        let checked = original.plan.started_at + 123;
+        let before = serde_json::to_vec(&serde_json::json!({
+            "language":"en", "settings": original, "running":true,
+            "position":[-1920,80], "checked":checked,
+        }))
+        .unwrap();
+        fs::write(&file, &before).unwrap();
+        let s = load_in(&dir, None, || panic!("unexpected first launch"));
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert_eq!((s.id, s.next_id, s.pending), (1, 2, None));
+        assert!(s.others.is_empty() && s.running);
+        assert_eq!(s.language, "en");
+        assert_eq!(s.position, Some((-1920, 80)));
+        assert_eq!(s.checked, Some(checked));
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json.get("active").is_none());
+        assert_eq!(json["settings"], serde_json::to_value(original).unwrap());
+        let typed: Saved = serde_json::from_slice(&before).unwrap();
+        assert_eq!(serde_json::to_value(typed).unwrap(), json);
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn selecting_and_reloading_preserves_independent_event_state() {
+        let mut s = Saved::default();
+        s.language = "zh".into();
+        s.running = true;
+        s.position = Some((-800, 60));
+        s.checked = Some(s.settings.plan.deadline);
+        s.pending = Some((3, s.settings.plan.deadline));
+        let original = serde_json::to_value(&s.active).unwrap();
+        let mut next = Settings::default();
+        next.plan.title = "第二个".into();
+        assert_eq!(s.add(next), 2);
+        assert!(s.any_running() && !s.running);
+        assert_eq!((s.position, s.checked, s.pending), (None, None, None));
+        s.position = Some((123, 456));
+        s.running = true;
+        assert!(!s.select(99));
+        assert!(s.select(1));
+        assert_eq!(serde_json::to_value(&s.active).unwrap(), original);
+        assert!(s.select(2));
+        let encoded = serde_json::to_vec(&s).unwrap();
+        let (mut restored, damaged) = decode_events(&encoded);
+        assert!(!damaged);
+        assert_eq!(serde_json::to_vec(&restored).unwrap(), encoded);
+        assert_eq!(restored.id, 2);
+        assert_eq!(restored.settings.plan.title, "第二个");
+        assert_eq!(restored.position, Some((123, 456)));
+        assert_eq!(
+            serde_json::to_value(restored.event(1).unwrap()).unwrap(),
+            original
+        );
+        restored.event_mut(1).unwrap().running = false;
+        assert!(restored.any_running());
+        for event in restored.events_mut() {
+            event.running = false;
+        }
+        assert!(!restored.any_running());
+    }
+
+    #[test]
+    fn deletion_preserves_order_and_never_reuses_saved_ids() {
+        let mut s = Saved::default();
+        let ids = |s: &Saved| s.events().map(|e| e.id).collect::<Vec<_>>();
+        assert!(!s.remove(1));
+        for id in 2..=4 {
+            assert_eq!(s.add(Settings::default()), id);
+        }
+        assert_eq!(ids(&s), [4, 1, 2, 3]);
+        s.event_mut(2).unwrap().running = true;
+        s.running = true;
+        assert!(!s.remove(2) && !s.remove(4) && !s.remove(99));
+        assert!(s.remove(1));
+        assert_eq!(ids(&s), [4, 2, 3]);
+        s.running = false;
+        assert!(s.remove(4));
+        assert_eq!(ids(&s), [2, 3]);
+        assert!(s.running);
+        let (mut restored, damaged) = decode_events(&serde_json::to_vec(&s).unwrap());
+        assert!(!damaged);
+        assert_eq!(restored.add(Settings::default()), 5);
+        assert_eq!(ids(&restored), [5, 2, 3]);
+    }
+
+    #[test]
+    fn malformed_events_do_not_discard_valid_timers_or_reuse_ids() {
+        let mut s = Saved::default();
+        s.language = "en".into();
+        s.running = true;
+        s.position = Some((50, 80));
+        for _ in 0..4 {
+            s.add(Settings::default());
+        }
+        let mut json = serde_json::to_value(&s).unwrap();
+        json["settings"]["voice"] = 42.into();
+        json["others"][0]["pending"] = serde_json::json!([999, 123]);
+        json["others"][1]["settings"]["volume"] = 110.into();
+        json["others"][2]["id"] = 1.into();
+        json["nextId"] = 70.into();
+        let (mut recovered, damaged) = decode_events(&serde_json::to_vec(&json).unwrap());
+        assert!(damaged && recovered.running);
+        assert_eq!(recovered.language, "en");
+        assert_eq!(recovered.id, 1);
+        assert_eq!(recovered.position, Some((50, 80)));
+        assert_eq!(recovered.pending, None);
+        assert_eq!(
+            recovered.events().map(|e| e.id).collect::<Vec<_>>(),
+            [1, 70, 4]
+        );
+        assert_eq!(recovered.add(Settings::default()), 71);
+    }
+
+    #[test]
+    fn alert_levels_follow_clock_thresholds_and_serialize_in_state_order() {
+        use AlertLevel::*;
+        let s = Settings {
+            soon_before: 240,
+            urgent_before: 90,
+            ..Settings::default()
+        };
+        for (seconds, level) in [
+            (241, Normal),
+            (240, Soon),
+            (91, Soon),
+            (90, Urgent),
+            (1, Urgent),
+            (0, Overdue),
+            (-1, Overdue),
+        ] {
+            assert_eq!(s.alert_level(seconds), level);
+        }
+        let wire = serde_json::json!(["normal", "soon", "urgent", "overdue"]);
+        assert_eq!(serde_json::to_value(AlertLevel::ALL).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<[AlertLevel; 4]>(wire).unwrap(),
+            AlertLevel::ALL
+        );
+    }
+
+    #[test]
+    fn old_and_missing_state_phrases_use_the_original_phrase() {
+        let mut s: Settings = serde_json::from_str(r#"{"phrase":"旧版文字"}"#).unwrap();
+        assert!(!s.per_state_phrases);
+        assert_eq!(s.phrases_by_state, None);
+        for enabled in [false, true] {
+            s.per_state_phrases = enabled;
+            for level in AlertLevel::ALL {
+                assert_eq!(s.dismissal_phrase(level), "旧版文字");
+            }
+            validate(&s).unwrap();
+        }
+        s.phrase.clear();
+        assert!(validate(&s).is_err());
+    }
+
+    #[test]
+    fn only_active_phrases_are_required_and_previews_validate_one_level() {
+        use AlertLevel::*;
+        let mut s = Settings {
+            phrase: String::new(),
+            per_state_phrases: true,
+            phrases_by_state: Some(["始".into(), "快".into(), "紧".into(), "🎯".repeat(80)]),
+            ..Settings::default()
+        };
+        validate(&s).unwrap();
+        for level in AlertLevel::ALL {
+            for bad in [
+                "",
+                "  ",
+                "a\nb",
+                "a\rb",
+                "a\tb",
+                "a\u{2028}b",
+                &"字".repeat(81),
+            ] {
+                s.phrases_by_state.as_mut().unwrap()[level as usize] = bad.into();
+                assert_eq!(
+                    s.validate_phrase(level).unwrap_err(),
+                    "请填写 1 到 80 字的解除文字。"
+                );
+                assert_eq!(validate(&s).unwrap_err(), "请填写 1 到 80 字的解除文字。");
+                s.validate_phrase(if level == Normal { Soon } else { Normal })
+                    .unwrap();
+            }
+            s.phrases_by_state.as_mut().unwrap()[level as usize] = "可用".into();
+        }
+        s.strong = false;
+        s.phrases_by_state.as_mut().unwrap()[Overdue as usize].clear();
+        validate(&s).unwrap();
+        assert!(s.validate_phrase(Overdue).is_err());
+        s.strong = true;
+        s.per_state_phrases = false;
+        assert!(validate(&s).is_err());
+        s.phrase = "统一".into();
+        validate(&s).unwrap();
+    }
+
+    #[test]
+    fn state_phrases_survive_saving_and_switching_modes() {
+        let dir =
+            std::env::temp_dir().join(format!("brink-phrases-{}-{}", std::process::id(), now()));
+        assert!(!dir.exists());
+        let mut saved = Saved::default();
+        saved.settings.phrase = " 统一文字　".into();
+        saved.settings.phrases_by_state =
+            Some([" 正常 ", " 临近 ", " 紧急 ", " 已 超时 "].map(String::from));
+        saved.settings.trim_phrases();
+        let expected = ["正常", "临近", "紧急", "已 超时"];
+        for enabled in [true, false, true] {
+            saved.settings.per_state_phrases = enabled;
+            save_in(&dir, &saved).unwrap();
+            saved = load_in(&dir, None, || panic!("unexpected first launch"));
+            let s = &saved.settings;
+            let wire = serde_json::to_value(s).unwrap();
+            assert_eq!(wire["perStatePhrases"], enabled);
+            assert_eq!(wire["phrasesByState"], serde_json::json!(expected));
+            assert_eq!(s.phrase, "统一文字");
+            for (i, level) in AlertLevel::ALL.into_iter().enumerate() {
+                assert_eq!(
+                    s.dismissal_phrase(level),
+                    if enabled { expected[i] } else { "统一文字" }
+                );
+            }
+        }
+        fs::remove_file(dir.join("config.json")).unwrap();
+        fs::remove_dir(&dir).unwrap();
+    }
+
     #[test]
     fn windows_ui_language_only_on_first_launch() {
         for (ui, expected) in [

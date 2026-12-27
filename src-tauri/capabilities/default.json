@@ -3,6 +3,7 @@
   "windows": [
     "main",
     "clock",
+    "clock-*",
     "clock-preview",
     "alarm-*"
   ],
