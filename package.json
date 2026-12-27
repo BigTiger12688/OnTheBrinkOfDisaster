@@ -1,0 +1,32 @@
+{
+  "name": "on-the-brink-of-disaster",
+  "private": true,
+  "type": "module",
+  "version": "2.3.0",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 15288 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test src/scriptTokens.test.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@heroui/react": "^3.2.8",
+    "@heroui/styles": "^3.2.8",
+    "@tauri-apps/api": "^2.9.0",
+    "lucide-react": "latest",
+    "motion": "^12.23.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tailwind-variants": "^3.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@tauri-apps/cli": "^2.9.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "playwright": "latest",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.0"
+  }
+}

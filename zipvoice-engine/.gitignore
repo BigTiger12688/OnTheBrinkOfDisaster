@@ -1,0 +1,5 @@
+/build/
+/测试/
+*.log
+!/vendor/sherpa-onnx-c-api.lib
+!/assets/References/*.wav

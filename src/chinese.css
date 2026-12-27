@@ -1,0 +1,31 @@
+/* MiSans desktop versions can have nonstandard weight classes. Use the named cuts. */
+@font-face{font-family:"MiSans UI";src:local("MiSans-Regular"),local("MiSans");font-weight:400}
+@font-face{font-family:"MiSans UI";src:local("MiSans-Medium"),local("MiSans Medium");font-weight:500}
+@font-face{font-family:"MiSans UI";src:local("MiSans-Demibold"),local("MiSans Demibold");font-weight:600}
+@font-face{font-family:"MiSans UI";src:local("MiSans-Semibold"),local("MiSans Semibold");font-weight:700}
+/* Use the editor root as a guard so popovers inherit the same fonts as their trigger. */
+html:lang(zh) body:has(#root > .app) {
+  font-family:"Segoe UI Variable Text","Segoe UI","MiSans UI","Noto Sans SC","Source Han Sans CN","HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif;
+}
+html:lang(zh) .app {
+  --muted: oklch(0.492 0.016 266);
+}
+html:lang(zh) .app .brand b {font-weight:650;letter-spacing:.04em}
+html:lang(zh) .app .heading h1 {font-size:24px;font-weight:650;letter-spacing:.01em;line-height:1.4}
+html:lang(zh) .app h2 {font-weight:600}
+html:lang(zh) .app :is(h3,.field-label,.guide b,.voice-select b,.var-line .line .input) {font-weight:550}
+html:lang(zh) .app nav button:not(.lang) {font-size:15px;letter-spacing:.015em}
+html:lang(zh) .app nav button[aria-current] {font-weight:600}
+html:lang(zh) .app :is(.heading p,.hint,.guide,.rendered,.status) {font-size:14px;line-height:1.55}
+html:lang(zh) .app :is(.step-entry input,.input,.textarea,.actions .button) {font-size:15px}
+html:lang(zh) .app :is(.levels button,.segmented button,.preset .button,.schedule-row,.thresholds,.timing-note,.runbook,.var-line .input,.voice-select small) {font-size:14px}
+html:lang(zh) .app :is(.time-inputs span,.chip,.tokens button) {font-size:13px}
+html:lang(zh) .app :is(.button,.segmented button[aria-pressed=true],.levels button[aria-pressed=true]) {font-weight:500}
+html:lang(zh) .app .actions .button {font-weight:600}
+html:lang(zh) .app .textarea {line-height:1.65}
+html:lang(zh) .app .voice-select small {line-height:1.5}
+html:lang(zh) .app :is(.heading p,.hint,.guide p,.guide > div p,.rendered span) {text-wrap:balance}
+@media(max-width:1050px) {
+ html:lang(zh) .app .thresholds {grid-template-columns:repeat(auto-fit,minmax(136px,1fr));column-gap:8px}
+ html:lang(zh) .app :is(.levels button,.segmented button,.preset .button,.thresholds,.schedule-row,.runbook) {font-size:13px}
+}

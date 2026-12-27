@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(ZipVoiceSidecar LANGUAGES C CXX)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+add_executable(ZipVoice ZipVoice.cpp vendor/yyjson.c)
+target_compile_features(ZipVoice PRIVATE cxx_std_17)
+target_include_directories(ZipVoice PRIVATE vendor)
+target_compile_options(ZipVoice PRIVATE /utf-8 /O2 /W3 /wd4100)
+target_link_libraries(ZipVoice PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/sherpa-onnx-c-api.lib")

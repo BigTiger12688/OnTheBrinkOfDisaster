@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "迫在眉睫",
+  "version": "2.3.0",
+  "identifier": "com.onthebrinkofdisaster.clock",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:15288",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "迫在眉睫 · OnTheBrinkOfDisaster",
+        "width": 1152,
+        "height": 764,
+        "minWidth": 900,
+        "minHeight": 620,
+        "decorations": false,
+        "center": true,
+        "visible": false,
+        "shadow": true,
+        "resizable": true
+      },
+      {
+        "label": "clock",
+        "title": "迫在眉睫 · 桌面时钟",
+        "url": "index.html?view=clock",
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "visible": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "resizable": false,
+        "focus": false,
+        "width": 530,
+        "height": 275
+      },
+      {
+        "label": "clock-preview",
+        "title": "迫在眉睫 · 实尺寸预览",
+        "url": "index.html?view=preview",
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "visible": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "resizable": false,
+        "focus": false,
+        "focusable": false,
+        "width": 530,
+        "height": 305
+      }
+    ],
+    "security": {
+      "dangerousDisableAssetCspModification": ["style-src"],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.ico"
+    ]
+  }
+}

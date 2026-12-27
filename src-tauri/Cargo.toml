@@ -1,0 +1,25 @@
+[package]
+name = "on-the-brink-of-disaster"
+description = "迫在眉睫 · OnTheBrinkOfDisaster"
+version = "2.3.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+[dependencies]
+tauri = {version = "2", features = ["tray-icon","image-ico"]}
+chrono = {version="0.4",features=["serde"]}
+serde = {version="1", features = ["derive"]}
+serde_json = "1"
+sha2 = "0.10"
+regex = "1"
+windows-sys = {version="0.61",features=["Win32_Foundation","Win32_Globalization","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging","Win32_System_LibraryLoader","Win32_Media_Audio","Win32_UI_HiDpi","Win32_System_Threading","Win32_Security","Win32_System_Registry"]}
+[features]
+qa-alarm = []
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+[profile.release]
+strip = true
+codegen-units=16
+opt-level = 2
+incremental=true

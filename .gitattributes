@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.wav binary
+*.ico binary
+*.png binary
+*.pcm binary
+*.lib binary
+zipvoice-engine/assets/Licenses/** -text -whitespace
+docs/licenses/dependencies.txt -whitespace
+zipvoice-engine/vendor/** -text

@@ -1,0 +1,35 @@
+# Dependencies, build output, generated Tauri schemas
+/node_modules/
+/dist/
+/release/
+/ZipVoice/
+**/target/
+/src-tauri/gen/
+/zipvoice-engine/build/
+
+# Local verification, audio caches and user settings
+/proof/
+*.log
+*.part
+*.part.wav
+*.tmp
+*.bak
+*.zip
+*.exe
+*.dll
+*.onnx
+*.alarm
+config.json
+.env
+.env.*
+*.pfx
+*.key
+*.pem
+*.pdb
+*.dmp
+.vs/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
