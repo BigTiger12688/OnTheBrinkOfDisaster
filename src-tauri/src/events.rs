@@ -10,6 +10,9 @@ pub fn select_event(app: &AppHandle, id: u32) -> Result<(), String> {
 pub fn manage_event(app: AppHandle, action: String, event_id: Option<u32>) -> Result<(), String> {
     let e = app.state::<Engine>();
     let mut i = e.inner.lock().unwrap();
+    if i.alert.is_some() {
+        return Err("当前提醒尚未结束。".into());
+    }
     let mut next = i.saved.clone();
     let en = next.language == "en";
     let id = event_id.unwrap_or(next.id);

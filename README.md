@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.5.0/OnTheBrinkOfDisaster-v2.5.0-Windows-x64.zip"><strong>下载 Windows x64 便携版</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.5.0">更新说明</a>
+  <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.5.1/OnTheBrinkOfDisaster-v2.5.1-Windows-x64.zip"><strong>下载 Windows x64 便携版</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.5.1">更新说明</a>
   <br><a href="./使用说明.md">使用说明</a>
   &nbsp; · &nbsp; <a href="./使用说明.md#english-quick-start">English</a>
 </p>
 
 <p align="center">
-  <strong>v2.5.0</strong>　重启后恢复未解除的正式警报。<br>
-  <a href="#全屏警报与安全提示">安全提示</a> · <a href="#同时跟进多件事">多事件</a> · <a href="#04全屏警报">解除规则</a> · <a href="#全屏警报演示">三屏演示</a>
+  <strong>v2.5.1</strong>　解除警报时，直接定位错字。<br>
+  <a href="#全屏警报与安全提示">安全提示</a> · <a href="#同时跟进多件事">多事件</a> · <a href="#解除文字逐字对比">逐字对比</a> · <a href="#全屏警报演示">三屏演示</a>
 </p>
 
 <p align="center">
@@ -49,6 +49,18 @@
 
 </details>
 
+## 解除文字逐字对比
+
+明明字数一样，为什么还是无法解除？下图中，文案要求输入「申请**材**料」，实际输入的是「申请**资**料」。按回车或点击「解除」，输入框会选中第 16 位的「资」。直接输入「材」，就能保留前后已经输对的文字。
+
+<p align="center">
+  <img src="./docs/images/compare.png" width="560" alt="解除面板显示文案 38 字、已输入 17 字，标出第 16 位应为材，实际输入了资">
+</p>
+
+- **看进度**　绿色文字表示已经匹配，下划线指向下一位。出现差异时，面板标出第一处错字、漏字或多字。漏字时提交会把光标放到缺字处。
+- **看字数**　解除时按实际字符数显示，去掉首尾空白后，一个汉字算一个字。设置页用来判断短句是否够长，一个汉字计 2。因此，15 个汉字在设置页计 30，在解除面板显示 15 字。
+- **用中文输入法**　选词时按回车不会提交。中英文逗号和句号可以混用，全半角英文字母、数字和常用标点也可以混用。英文大小写和句子中间的空格仍需一致。
+
 ## 全屏警报演示
 
 还剩 10 分钟时，先听到“小林，只剩十分钟！别再等了，马上检查附件！”随后三块屏幕同步闪红光，Alert 开始循环播放。在任意一屏输入指定短句并按回车，三屏一起解除警报，倒计时继续。
@@ -57,7 +69,7 @@
 
 https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
 
-<sub>20.6 秒 · 1080p · 中文语音与字幕。视频录制于旧版，片中的短句低于 v2.5.0 的最低长度要求。三屏桌面为合成场景，使用软件实际的时钟、解除窗口、闪烁节奏和内置音频。</sub>
+<sub>20.6 秒 · 1080p · 中文语音与字幕。视频录制于旧版，片中的短句低于当前版本的最低长度要求。新版解除界面见上方截图。三屏桌面为合成场景，使用软件实际的时钟、解除窗口、闪烁节奏和内置音频。</sub>
 
 ## 全屏警报与安全提示
 
@@ -70,16 +82,16 @@ https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
 
 **遇到 Windows 提示时，先看提示内容。**
 
-- **SmartScreen 提示「无法识别的应用」**　v2.5.0 的主程序和 ZipVoice 语音引擎均未签名。新文件积累的下载信誉不足时也可能出现此提示。仅凭这条提示无法判定文件含有病毒。[了解 SmartScreen 文件信誉](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
+- **SmartScreen 提示「无法识别的应用」**　v2.5.1 的主程序和 ZipVoice 语音引擎均未签名。新文件积累的下载信誉不足时也可能出现此提示。仅凭这条提示无法判定文件含有病毒。[了解 SmartScreen 文件信誉](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
 - **杀毒软件报告具体威胁**　请保持防护开启，不要添加排除项。记录软件版本、文件名、SHA-256、杀毒软件名称和检测名称，提交到 [Issues](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/issues)。请勿附上个人配置。怀疑是 Defender 误报时，可[向微软提交文件复核](https://www.microsoft.com/en-us/wdsi/filesubmission)。
 
 <details>
-<summary>如何核对 v2.5.0 便携包的 SHA-256？</summary>
+<summary>如何核对 v2.5.1 便携包的 SHA-256？</summary>
 
-从 [GitHub 发布页](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.5.0)下载便携包和同版本的 [SHA256SUMS.txt](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.5.0/SHA256SUMS.txt)。在下载目录打开 PowerShell，解压前运行以下命令。
+从 [GitHub 发布页](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.5.1)下载便携包和同版本的 [SHA256SUMS.txt](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.5.1/SHA256SUMS.txt)。在下载目录打开 PowerShell，解压前运行以下命令。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\OnTheBrinkOfDisaster-v2.5.0-Windows-x64.zip' | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\OnTheBrinkOfDisaster-v2.5.1-Windows-x64.zip' | Select-Object -ExpandProperty Hash
 ```
 
 将结果与校验文件中的 64 位十六进制值逐位比较，忽略字母大小写。如果不一致，请勿运行。校验一致只能说明下载的文件与发布的文件相同，无法证明文件安全。
@@ -94,10 +106,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\OnTheBrinkOfDisaster-v2.5.0-Windo
 
 ### 从旧版升级
 
-先保存各个事件的修改，从系统托盘选择「退出」，再完整解压 v2.5.0 并打开。只关闭设置窗口会让旧版继续在后台运行。请避免新旧版本交替写入同一份配置。
+先保存各个事件的修改，从系统托盘选择「退出」，再完整解压 v2.5.1 并打开。只关闭设置窗口会让旧版继续在后台运行。请避免新旧版本交替写入同一份配置。
 
 - **倒计时**　已有事件和截止时间会保留。从 v2.3.0 升级时，原来的任务会成为第一个事件。
-- **解除文字**　新版会自动补充长度不足的旧短句。请在「全屏警报」核对统一短句或各状态的短句，再点击「测试完整流程」演练。
+- **解除文字**　从 v2.5.0 升级时无需重设短句。更早版本中长度不足的短句会自动补足。请在「全屏警报」核对统一短句或各状态的短句，再点击「测试完整流程」演练。
 
 > [!IMPORTANT]
 > 正式版会自动随 Windows 登录启动。每次打开都会检查当前用户的启动项，路径变了就自动更新。空闲时只驻留托盘，有任务时恢复所有运行中的桌面时钟。软件内没有自启动开关，Windows 的启动应用设置仍然有效。
@@ -167,11 +179,11 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\OnTheBrinkOfDisaster-v2.5.0-Windo
 > [!WARNING]
 > 「测试完整流程」也会闪烁和循环播放警报。请先调低音量。对闪光敏感时，请关闭「红光闪烁」改用常亮。
 >
-> 在任意一屏输入解除短句并按回车即可解除所有屏幕的警报。从 v2.5.0 起请逐字输入，Esc 和 Alt + F4 无法解除警报。解除警报后，任务会继续计时。
+> 在任意一屏输入解除短句并按回车即可解除所有屏幕的警报。请逐字输入，Esc 和 Alt + F4 无法解除警报。解除警报后，任务会继续计时。
 
-**v2.5.0 的解除规则**　去掉首尾空白后，汉字计 2，其他字符计 1，合计至少 30。15 个汉字或 14 个汉字加两位数字都能达标。每条最多输入 80 个字符。输入框不接受粘贴或拖放。
+**设置解除文字**　去掉首尾空白后，汉字计 2，其他字符计 1，合计至少 30。15 个汉字或 14 个汉字加两位数字都能达标。每条最多输入 80 个字符。输入框不接受粘贴或拖放。
 
-正式警报未解除就关机或退出，应用在下次启动时会恢复待确认的警报。输入面板以外仍可操作 Windows，托盘退出不会清除待确认状态。恢复时沿用警报出现时的解除文字，输入到一半的内容不会保存。演练不会在下次启动时恢复。
+警报面板显示时，设置、桌面时钟和常规托盘操作会暂停，解除后恢复。正式警报未解除就关机或退出，应用在下次启动时会恢复待确认的警报。输入面板以外仍可操作 Windows，托盘退出不会清除待确认状态。恢复时沿用警报出现时的解除文字，输入到一半的内容不会保存。演练不会在下次启动时恢复。
 
 每个事件可以统一使用一句解除文字，也可以打开 **「按状态设置」**，分别填写当前、临近、紧急和超时的短句。第一次开启时会自动填入原来的解除文字。你可以只改紧急和超时两行，再在右侧选择对应状态演练。
 
@@ -193,7 +205,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\OnTheBrinkOfDisaster-v2.5.0-Windo
 | 想做什么 | 怎么操作 |
 | :--- | :--- |
 | 收起设置 | 关闭窗口即可驻留托盘。单击托盘图标或重新打开程序可继续编辑。 |
-| 暂时静音 | 右键托盘图标，选择「切换静音」。播报或警报期间作用于正在提醒的事件，平时作用于当前选中的事件。 |
+| 暂时静音 | 右键托盘图标，选择「切换静音」。播报期间作用于正在提醒的事件，平时作用于当前选中的事件。解除面板显示时无法切换静音。 |
 | 彻底退出 | 先保存修改，再从托盘菜单选择「退出」。下次打开时恢复保存的任务。 |
 | 移动便携版 | 退出后移动整个文件夹，在新位置打开一次，启动项就会指向新路径。 |
 

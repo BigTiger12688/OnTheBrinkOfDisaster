@@ -231,7 +231,7 @@ function Workspace({view,cache}:{view:AppView,cache:Map<number,EventDraft>}){
     <item.icon/>{item.label}</button>)}
     <div className="flex-1"/>
     <button className="lang" onClick={()=>{error('');tell('');void call('set_language',{language:en?'zh':'en'}).catch(err=>error(String(err)))}}><Languages/>{t('English','简体中文')}</button>
-    <div className="version">OnTheBrinkOfDisaster<br/>v2.5.0</div>
+    <div className="version">OnTheBrinkOfDisaster<br/>v2.5.1</div>
   </nav>
   <main><motion.div key={page} initial={{opacity:.55,y:3}} animate={{opacity:1,y:0}} transition={{duration:.16}} className="page bg-surface"><Page {...props}/></motion.div>
    <footer className="actions">

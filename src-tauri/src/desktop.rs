@@ -31,6 +31,9 @@ pub fn clock_id(name: &str) -> Option<u32> {
 }
 
 pub fn open(app: &AppHandle) {
+    if crate::alert_active(app) {
+        return;
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -444,7 +447,8 @@ pub fn track(app: AppHandle) {
                 continue;
             }
             let mut p = POINT::default();
-            let cursor = (unsafe { GetCursorPos(&mut p) } != 0).then_some(p);
+            let cursor =
+                (!crate::alert_active(&app) && unsafe { GetCursorPos(&mut p) } != 0).then_some(p);
             let now = Instant::now();
             for clock in clocks.values_mut() {
                 clock.hover(&app, cursor, now)
@@ -461,6 +465,9 @@ pub fn window_action(
     event_id: Option<u32>,
 ) -> Result<(), String> {
     let e = app.state::<Engine>();
+    if action != "quit" && crate::alert_active(&app) {
+        return Err("当前提醒尚未结束。".into());
+    }
     let id = event_id.unwrap_or_else(|| {
         let i = e.inner.lock().unwrap();
         if action == "mute" {

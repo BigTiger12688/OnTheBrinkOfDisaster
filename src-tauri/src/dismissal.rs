@@ -5,6 +5,19 @@ use crate::{
     Alert,
 };
 
+// Keep in sync with comparisonUnits in phrase.ts. Never drop punctuation,
+// change case, or accept a missing character.
+fn comparable(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .chars()
+        .map(|c| match c {
+            '！'..='～' => char::from_u32(c as u32 - 0xfee0).unwrap(),
+            '。' => '.',
+            '\u{3000}' => ' ',
+            _ => c,
+        })
+}
+
 impl Alert {
     pub fn open(
         settings: &Settings,
@@ -33,7 +46,10 @@ impl Alert {
     }
 
     pub fn accepts(&self, token: u64, value: &str) -> bool {
-        self.token == token && !value.is_empty() && self.phrase == value
+        self.token == token
+            && !value.is_empty()
+            && !self.phrase.trim().is_empty()
+            && comparable(&self.phrase).eq(comparable(value))
     }
 }
 
@@ -184,13 +200,31 @@ mod tests {
     }
 
     #[test]
-    fn shared_mode_keeps_previous_test_and_exact_phrase() {
+    fn shared_mode_keeps_previous_test_and_phrase() {
         let mut s = Settings::default();
         let (msg, level) = rehearsal(&mut s, None, 1200).unwrap();
         assert_eq!(msg, "小林，只剩十分钟！别再等了，马上检查附件！");
         let a = Alert::open(&s, 9, Some(level), None, String::new(), 1200);
         assert!(a.level.is_none());
         assert!(a.accepts(9, crate::config::DEFAULT_ZH));
-        assert!(!a.accepts(9, &format!("{} ", crate::config::DEFAULT_ZH)));
+        assert!(a.accepts(9, &format!("{} ", crate::config::DEFAULT_ZH)));
+    }
+
+    #[test]
+    fn long_ime_input_accepts_width_variants_but_checks_every_character() {
+        let mut a = Alert::open(&Settings::default(), 9, None, None, String::new(), 1200);
+        a.phrase = "字".repeat(70) + "，AI 30。";
+        let correct = "字".repeat(70) + ",ＡＩ　３０.";
+        assert!(a.accepts(9, &correct));
+        assert!(!a.accepts(8, &correct));
+        for suffix in [
+            "AI 30。",
+            "，Ai 30。",
+            "，AI 31。",
+            "，AI 30",
+            "，AI 30。多",
+        ] {
+            assert!(!a.accepts(9, &("字".repeat(70) + suffix)));
+        }
     }
 }

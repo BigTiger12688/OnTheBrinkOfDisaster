@@ -118,6 +118,9 @@ fn localize(app: &AppHandle, en: bool) {
 fn set_language(app: AppHandle, e: State<Engine>, language: String) -> Result<(), String> {
     let en = language == "en";
     let mut i = e.inner.lock().unwrap();
+    if i.alert.is_some() {
+        return Err("当前提醒尚未结束。".into());
+    }
     let mut next = i.saved.clone();
     next.language = language;
     config::save(&next)?;
@@ -195,7 +198,28 @@ fn example(english: bool) -> Settings {
     }
     s
 }
+// Only our own controls are modal. Keep the tray exit and other apps usable.
+fn alert_active(app: &AppHandle) -> bool {
+    app.state::<Engine>().inner.lock().unwrap().alert.is_some()
+}
 fn refresh(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        // Read current state on dispatch so a delayed refresh cannot undo a newer alert.
+        let enabled = !alert_active(&handle);
+        if let Some(w) = handle.get_webview_window("main") {
+            if w.is_enabled().ok() != Some(enabled) {
+                let _ = w.set_enabled(enabled);
+            }
+        }
+        if let Some(tray) = handle.try_state::<Tray>() {
+            for item in &tray.0[..3] {
+                if item.is_enabled().ok() != Some(enabled) {
+                    let _ = item.set_enabled(enabled);
+                }
+            }
+        }
+    });
     let _ = app.emit("refresh", ());
 }
 fn notify(app: &AppHandle, msg: &str) {
@@ -212,7 +236,7 @@ fn notify(app: &AppHandle, msg: &str) {
 fn cancel(app: &AppHandle, only_test: bool) {
     let e = app.state::<Engine>();
     let mut i = e.inner.lock().unwrap();
-    if only_test && i.busy == "formal" {
+    if only_test && (i.busy == "formal" || i.alert.is_some()) {
         return;
     }
     i.ticket += 1;
@@ -314,13 +338,26 @@ fn release_alert(
     value: String,
 ) -> Result<bool, String> {
     let mut i = e.inner.lock().unwrap();
+    if i.alert.as_ref().map(|a| a.token) != Some(token) {
+        return Err(if i.saved.language == "en" {
+            "Alert changed. Check the current prompt."
+        } else {
+            "警报已变化，请核对当前屏幕上的文案。"
+        }
+        .into());
+    }
     if !i.alert.as_ref().is_some_and(|a| a.accepts(token, &value)) {
         return Ok(false);
     }
     if i.busy == "formal" {
         let mut next = i.saved.clone();
         let Some(event) = i.owner.and_then(|id| next.event_mut(id)) else {
-            return Ok(false);
+            return Err(if i.saved.language == "en" {
+                "Event not found."
+            } else {
+                "未找到对应的事件。"
+            }
+            .into());
         };
         event.awaiting = None;
         config::save(&next)?;
@@ -858,7 +895,7 @@ fn main() {
                     api.prevent_close();
                     // Closing a monitor's prompt is not an acknowledgement.
                     // Normal application exit stays available from the system tray.
-                    if w.label().starts_with("alarm-") {
+                    if w.label().starts_with("alarm-") || alert_active(app) {
                         return;
                     } else if w.label() == "clock-preview" {
                         preview_clock::dismiss(app);
