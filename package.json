@@ -2,7 +2,7 @@
   "name": "on-the-brink-of-disaster",
   "private": true,
   "type": "module",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 15288 --strictPort",
     "build": "tsc --noEmit && vite build",

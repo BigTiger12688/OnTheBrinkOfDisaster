@@ -14,14 +14,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.4.0/OnTheBrinkOfDisaster-v2.4.0-Windows-x64.zip"><strong>下载 Windows x64 便携版</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.4.0">v2.4.0 更新说明</a>
+  <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.4.1/OnTheBrinkOfDisaster-v2.4.1-Windows-x64.zip"><strong>下载 Windows x64 便携版</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.4.1">v2.4.1 更新说明</a>
   &nbsp; · &nbsp; <a href="./使用说明.md">使用说明</a>
   &nbsp; · &nbsp; <a href="./使用说明.md#english-quick-start">English</a>
 </p>
 
 <p align="center">
-  <strong>v2.4.0 新增</strong>　<a href="#同时跟进多件事">多事件独立倒计时</a>　·　<a href="#04全屏警报">按状态设置解除文字</a>
+  <strong>v2.4.1</strong>　修复悬停 3 秒后时钟消失的问题。<br>
+  <a href="#同时跟进多件事">多事件倒计时</a> · <a href="#04全屏警报">分状态解除文字</a> · <a href="#全屏警报演示">三屏演示</a>
 </p>
 
 <p align="center">
@@ -64,7 +65,12 @@ https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
 2. **设定第一件事。** 在「倒计时」写下任务，填入截止时间或倒数时长，再把下一步拆成几件能马上做的事。
 3. **先试听，再开始。** 选好提醒时间和声音，设置解除短句。点「开始倒计时」，关掉设置窗口，时钟会留在桌面上。
 
-**从 v2.3.0 升级**　先保存修改，从托盘选择「退出」，再完整解压新版并打开。原来的任务会成为第一个事件，之前设置的解除文字会继续生效。旧版和新版共用本地配置，请避免交替运行。
+### 从旧版升级
+
+如果你在 v2.4.0 中遇到时钟消失，**不用重新创建倒计时**。先保存修改，从系统托盘选择「退出」，再完整解压 v2.4.1 并打开。只关闭设置窗口会让旧版继续在后台运行。
+
+- **从 v2.4.0 升级**　原有事件和截止时间会保留。鼠标停留 3 秒后，时钟保持可见，可以拖动、缩放或打开右键菜单。移开鼠标立即恢复穿透。
+- **从 v2.3.0 升级**　原来的任务会成为第一个事件，之前设置的解除文字会继续生效。请避免新旧版本交替写入同一份配置。
 
 > [!IMPORTANT]
 > 正式版会自动随 Windows 登录启动。每次打开都会检查当前用户的启动项，路径变了就自动更新。空闲时只驻留托盘，有任务时恢复所有运行中的桌面时钟。软件内没有自启动开关，Windows 的启动应用设置仍然有效。
@@ -175,6 +181,12 @@ pwsh -NoProfile -File .\构建.ps1 -PublicBuild
 ```
 
 脚本会校验模型、准备样音、运行前端和 Rust 主程序测试，并将便携版输出到 `release\迫在眉睫`。Visual Studio 2022 用户可先按[语音引擎构建说明](./zipvoice-engine/README.md)指定生成器。调试构建和指定了 `BRINK_HOME` 的隔离测试实例不会注册自启动。
+
+构建后，可以在 Windows 桌面运行 [悬停回归测试](./scripts/check-clock-hover.ps1)。脚本会启动独立的静音测试实例，将两只测试时钟依次移到鼠标下，检查它们在悬停前后是否保持可见、置顶，并正确切换鼠标穿透。测试期间请让鼠标停在桌面空白处。
+
+```powershell
+pwsh -NoProfile -File .\scripts\check-clock-hover.ps1
+```
 
 ## 组件与许可
 

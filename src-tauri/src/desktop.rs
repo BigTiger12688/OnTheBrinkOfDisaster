@@ -11,7 +11,6 @@ use windows_sys::Win32::{
     UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
     UI::WindowsAndMessaging::{
         GetCursorPos, GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOZORDER,
-        SWP_SHOWWINDOW,
     },
 };
 
@@ -212,7 +211,7 @@ impl Clock {
     }
 
     fn position(&self, r: Rect, show: bool) -> Result<(), String> {
-        let flags = SWP_NOACTIVATE | if show { SWP_SHOWWINDOW } else { SWP_NOZORDER };
+        let flags = SWP_NOACTIVATE | if show { 0 } else { SWP_NOZORDER };
         // A first move to a different DPI can cause a size correction in Tao.
         for _ in 0..2 {
             if unsafe { SetWindowPos(self.hwnd, HWND_TOPMOST, r.x, r.y, r.w, r.h, flags) } == 0 {
@@ -221,6 +220,13 @@ impl Clock {
             if self.bounds() == Some(r) {
                 break;
             }
+        }
+        // Tao rebuilds the Win32 styles when click-through changes. Showing
+        // only with SWP_SHOWWINDOW leaves Tao's VISIBLE flag unset, so the
+        // first hover would hide the clock. Set geometry first, then let
+        // the framework own visibility, just as it does in close().
+        if show {
+            self.window.show().map_err(|e| e.to_string())?;
         }
         Ok(())
     }
