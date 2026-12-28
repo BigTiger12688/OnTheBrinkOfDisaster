@@ -10,10 +10,12 @@ impl Alert {
         settings: &Settings,
         token: u64,
         test_level: Option<AlertLevel>,
+        restored: Option<AlertLevel>,
         warning: String,
         shown_at: i64,
     ) -> Self {
         let level = test_level
+            .or(restored)
             .unwrap_or_else(|| settings.alert_level(rules::remaining(&settings.plan, shown_at)));
         Self {
             token,
@@ -30,8 +32,8 @@ impl Alert {
         }
     }
 
-    pub fn accepts(&self, token: u64, value: &str, emergency: bool) -> bool {
-        self.token == token && (emergency || self.phrase == value)
+    pub fn accepts(&self, token: u64, value: &str) -> bool {
+        self.token == token && !value.is_empty() && self.phrase == value
     }
 }
 
@@ -97,7 +99,15 @@ mod tests {
     fn settings() -> Settings {
         let mut settings = Settings {
             per_state_phrases: true,
-            phrases_by_state: Some([" 开始 ", "快做", "交付", "确认"].map(str::to_owned)),
+            phrases_by_state: Some(
+                [
+                    " 开始这件事我会立刻处理并确认完成结果 ",
+                    "快做这件事我会立刻处理并确认完成结果",
+                    "交付这件事我会立刻处理并确认完成结果",
+                    "确认这件事我会立刻处理并确认完成结果",
+                ]
+                .map(str::to_owned),
+            ),
             ..Settings::default()
         };
         settings.plan.deadline = 100_000_000;
@@ -108,33 +118,33 @@ mod tests {
     fn actual_alarm_follows_clock_at_open_and_stays_fixed_until_dismissed() {
         let s = settings();
         for (ms, level, phrase) in [
-            (3600001, Normal, "开始"),
-            (3600000, Soon, "快做"),
-            (600001, Soon, "快做"),
-            (600000, Urgent, "交付"),
-            (1, Urgent, "交付"),
-            (0, Overdue, "确认"),
-            (-1500, Overdue, "确认"),
+            (3600001, Normal, "开始这件事我会立刻处理并确认完成结果"),
+            (3600000, Soon, "快做这件事我会立刻处理并确认完成结果"),
+            (600001, Soon, "快做这件事我会立刻处理并确认完成结果"),
+            (600000, Urgent, "交付这件事我会立刻处理并确认完成结果"),
+            (1, Urgent, "交付这件事我会立刻处理并确认完成结果"),
+            (0, Overdue, "确认这件事我会立刻处理并确认完成结果"),
+            (-1500, Overdue, "确认这件事我会立刻处理并确认完成结果"),
         ] {
-            let a = Alert::open(&s, 78, None, String::new(), s.plan.deadline - ms);
+            let a = Alert::open(&s, 78, None, None, String::new(), s.plan.deadline - ms);
             assert_eq!(a.level, Some(level));
-            assert!(a.accepts(78, phrase, false));
-            assert!(!a.accepts(78, &s.phrase, false));
-            assert!(!a.accepts(77, phrase, true));
-            assert!(a.accepts(78, "", true));
+            assert!(a.accepts(78, phrase));
+            assert!(!a.accepts(78, &s.phrase));
+            assert!(!a.accepts(77, phrase));
+            assert!(!a.accepts(78, ""));
         }
-        let a = Alert::open(&s, 1, None, String::new(), s.plan.deadline - 1);
-        assert!(!a.accepts(1, "确认", false));
-        assert!(a.accepts(1, "交付", false));
+        let a = Alert::open(&s, 1, None, None, String::new(), s.plan.deadline - 1);
+        assert!(!a.accepts(1, "确认这件事我会立刻处理并确认完成结果"));
+        assert!(a.accepts(1, "交付这件事我会立刻处理并确认完成结果"));
     }
 
     #[test]
     fn test_uses_requested_card_and_phrase_even_if_speech_crosses_threshold() {
         for (level, phrase) in [
-            (Normal, "开始"),
-            (Soon, "快做"),
-            (Urgent, "交付"),
-            (Overdue, "确认"),
+            (Normal, "开始这件事我会立刻处理并确认完成结果"),
+            (Soon, "快做这件事我会立刻处理并确认完成结果"),
+            (Urgent, "交付这件事我会立刻处理并确认完成结果"),
+            (Overdue, "确认这件事我会立刻处理并确认完成结果"),
         ] {
             let mut s = settings();
             for (index, r) in s.plan.reminders.iter_mut().enumerate() {
@@ -142,8 +152,15 @@ mod tests {
             }
             let (msg, selected) = rehearsal(&mut s, Some(level), 8000).unwrap();
             assert_eq!(msg, format!("card {}", level as usize));
-            let a = Alert::open(&s, 88, Some(selected), String::new(), s.plan.deadline + 1);
-            assert!(a.test && a.accepts(88, phrase, false));
+            let a = Alert::open(
+                &s,
+                88,
+                Some(selected),
+                None,
+                String::new(),
+                s.plan.deadline + 1,
+            );
+            assert!(a.test && a.accepts(88, phrase));
         }
     }
 
@@ -171,9 +188,9 @@ mod tests {
         let mut s = Settings::default();
         let (msg, level) = rehearsal(&mut s, None, 1200).unwrap();
         assert_eq!(msg, "小林，只剩十分钟！别再等了，马上检查附件！");
-        let a = Alert::open(&s, 9, Some(level), String::new(), 1200);
+        let a = Alert::open(&s, 9, Some(level), None, String::new(), 1200);
         assert!(a.level.is_none());
-        assert!(a.accepts(9, "我现在就开始", false));
-        assert!(!a.accepts(9, "我现在就开始 ", false));
+        assert!(a.accepts(9, crate::config::DEFAULT_ZH));
+        assert!(!a.accepts(9, &format!("{} ", crate::config::DEFAULT_ZH)));
     }
 }

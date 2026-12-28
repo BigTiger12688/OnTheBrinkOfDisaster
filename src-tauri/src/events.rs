@@ -97,7 +97,9 @@ pub fn end_task(app: &AppHandle, id: u32) -> Result<(), String> {
     let e = app.state::<Engine>();
     {
         let mut i = e.inner.lock().unwrap();
-        if i.alert.is_some() && i.owner == Some(id) {
+        if i.saved.event(id).is_some_and(|e| e.awaiting.is_some())
+            || ((i.busy == "formal" || i.alert.is_some()) && i.owner == Some(id))
+        {
             return Err(if i.saved.language == "en" {
                 "Dismiss the alert first."
             } else {

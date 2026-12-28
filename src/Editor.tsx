@@ -6,7 +6,8 @@ import {Face} from './Flip'
 import {useDesktopPreview} from './DesktopPreview'
 import {AlarmSound} from './AlarmSound'
 import {EventSwitcher} from './EventSwitcher'
-import {PhraseFields,TestLevel,dismissalValues,validPhrase} from './DismissalPhrases'
+import {PhraseFields,TestLevel,dismissalValues} from './DismissalPhrases'
+import {validPhrase} from './phrase'
 import {alertLevels,type AlertLevel} from './model'
 import {CardEditor} from './CardEditor'
 import {PauseTools,SpeechRhythm} from './SpeechTools'
@@ -141,7 +142,7 @@ function AlarmSettings(props:PageProps&{working:boolean,setWorking:(v:boolean)=>
  {s.perStatePhrases&&<TestLevel s={s} level={level} select={selectLevel} phrase={phrase}/>}
  <p className="hint my-5">{s.muted?t('静音已开启。本次仅测试画面和文字解除。','Muted. This test checks visuals and dismissal only.'):t('测试将播放语音，随后覆盖全部屏幕和任务栏。请先调低音量。','The test plays speech, then covers all displays and taskbars. Start at low volume.')}</p>
  <Button className="w-full" variant="danger-soft" isDisabled={working||!!view.busy||!validPhrase(phrase)} onPress={()=>test(s.perStatePhrases?level:undefined)}><Scan/>{t('测试完整流程','Test full sequence')}</Button>
- <p className="hint text-center mt-3">{t('紧急退出可按住 Esc 3 秒或按 Alt + F4','Hold Esc for 3 seconds or use Alt + F4 to exit')}</p>
+ <p className="hint text-center mt-3">{t('正式警报须输入完整文字。重启后会恢复未解除的警报。','Live alerts require the exact phrase. Unconfirmed alerts resume after restart.')}</p>
  </aside></div>
 }
 
@@ -202,6 +203,9 @@ function Workspace({view,cache}:{view:AppView,cache:Map<number,EventDraft>}){
  }
  async function save(start:boolean){
   const data=draft()
+  if(data.strong&&!(data.perStatePhrases?dismissalValues(data):[data.phrase]).every(validPhrase)){
+    nav(3);error(t('请检查解除文字的长度和格式。','Check the dismissal phrase length and format.'));return
+  }
   setPending(true);error('')
   try{await call('persist',{settings:data,start,keep,eventId});setRetimed(false);set(data);tell(t('设置已保存','Saved'))}
   catch(err){error(String(err))}finally{setPending(false)}
@@ -227,7 +231,7 @@ function Workspace({view,cache}:{view:AppView,cache:Map<number,EventDraft>}){
     <item.icon/>{item.label}</button>)}
     <div className="flex-1"/>
     <button className="lang" onClick={()=>{error('');tell('');void call('set_language',{language:en?'zh':'en'}).catch(err=>error(String(err)))}}><Languages/>{t('English','简体中文')}</button>
-    <div className="version">OnTheBrinkOfDisaster<br/>v2.4.1</div>
+    <div className="version">OnTheBrinkOfDisaster<br/>v2.5.0</div>
   </nav>
   <main><motion.div key={page} initial={{opacity:.55,y:3}} animate={{opacity:1,y:0}} transition={{duration:.16}} className="page bg-surface"><Page {...props}/></motion.div>
    <footer className="actions">

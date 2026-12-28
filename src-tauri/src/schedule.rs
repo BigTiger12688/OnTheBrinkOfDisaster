@@ -25,6 +25,9 @@ impl Inner {
             event.checked = Some(t.max(event.checked.unwrap_or(t)));
             if let Some((idx, at)) = due {
                 changed = true;
+                if event.awaiting.is_some() {
+                    continue;
+                }
                 if active == Some(event.id) {
                     // Do not interrupt a dismissal that someone is typing. A
                     // deadline may supersede this event's earlier spoken line.
@@ -42,6 +45,12 @@ impl Inner {
         changed
     }
 
+    fn awaiting(&self) -> Option<(u32, config::AlertLevel)> {
+        self.saved
+            .events()
+            .filter(|e| e.running)
+            .find_map(|e| Some((e.id, e.awaiting?)))
+    }
     fn queued(&self) -> Option<Due> {
         if self.busy == "formal" {
             return None;
@@ -83,6 +92,8 @@ impl Inner {
 }
 
 pub fn schedule(app: AppHandle) {
+    // If a monitor is temporarily unavailable, avoid a rapid retry loop.
+    let mut retry = None;
     thread::spawn(move || loop {
         thread::sleep(Duration::from_millis(90));
         let e = app.state::<Engine>();
@@ -99,6 +110,17 @@ pub fn schedule(app: AppHandle) {
             let _ = config::save(&i.saved);
             i.last_write = t;
         }
+        if let Some((id, level)) = i.awaiting() {
+            if i.busy == "formal" || retry.is_some_and(|(last, when)| id == last && t < when) {
+                continue;
+            }
+            let s = i.saved.event(id).unwrap().settings.clone();
+            retry = Some((id, t + 10000));
+            drop(i);
+            let _ = play(&app, s, String::new(), Playback::Resume(id, level));
+            continue;
+        }
+        retry = None;
         if let Some(job) = i.queued() {
             let s = i.saved.event(job.id).unwrap().settings.clone();
             drop(i);
@@ -177,6 +199,32 @@ mod tests {
         i.saved.event_mut(2).unwrap().pending = None;
         assert!(!i.collect_due(110090));
         assert!(i.queued().is_none());
+    }
+    #[test]
+    fn restart_holds_original_alert_before_newly_due_events() {
+        let mut i = two_timers();
+        let first = i.saved.event_mut(1).unwrap();
+        first.awaiting = Some(config::AlertLevel::Soon);
+        first.settings.per_state_phrases = true;
+        first.settings.phrases_by_state = Some(
+            ["当前", "临近", "紧急", "超时"].map(|name| format!("{name}{}", config::DEFAULT_ZH)),
+        );
+        let mut restored = Inner {
+            saved: serde_json::from_slice(&serde_json::to_vec(&i.saved).unwrap()).unwrap(),
+            ..Default::default()
+        };
+        assert!(restored.collect_due(110000));
+        let (id, level) = restored.awaiting().unwrap();
+        assert_eq!(id, 1);
+        let ev = restored.saved.event(id).unwrap();
+        assert_eq!(ev.pending, None);
+        let a = crate::Alert::open(&ev.settings, 11, None, Some(level), String::new(), 110000);
+        assert!(!a.test && a.input.is_empty() && a.phrase.starts_with("临近"));
+        assert!(!a.accepts(11, ""));
+        assert!(!a.accepts(10, &a.phrase));
+        assert!(a.accepts(11, &a.phrase));
+        restored.saved.event_mut(id).unwrap().awaiting = None;
+        assert_eq!(restored.queued().unwrap().id, 2);
     }
     #[test]
     fn prefetch_and_mute_respect_owners() {

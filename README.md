@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.4.1/OnTheBrinkOfDisaster-v2.4.1-Windows-x64.zip"><strong>下载 Windows x64 便携版</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.4.1">v2.4.1 更新说明</a>
-  &nbsp; · &nbsp; <a href="./使用说明.md">使用说明</a>
+  <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.5.0/OnTheBrinkOfDisaster-v2.5.0-Windows-x64.zip"><strong>下载 Windows x64 便携版</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.5.0">更新说明</a>
+  <br><a href="./使用说明.md">使用说明</a>
   &nbsp; · &nbsp; <a href="./使用说明.md#english-quick-start">English</a>
 </p>
 
 <p align="center">
-  <strong>v2.4.1</strong>　修复悬停 3 秒后时钟消失的问题。<br>
-  <a href="#同时跟进多件事">多事件倒计时</a> · <a href="#04全屏警报">分状态解除文字</a> · <a href="#全屏警报演示">三屏演示</a>
+  <strong>v2.5.0</strong>　重启后恢复未解除的正式警报。<br>
+  <a href="#全屏警报与安全提示">安全提示</a> · <a href="#同时跟进多件事">多事件</a> · <a href="#04全屏警报">解除规则</a> · <a href="#全屏警报演示">三屏演示</a>
 </p>
 
 <p align="center">
@@ -51,13 +51,40 @@
 
 ## 全屏警报演示
 
-还剩 10 分钟时，先听到“小林，只剩十分钟！别再等了，马上检查附件！”随后三块屏幕同步闪红光，Alert 开始循环播放。在任意一屏输入“我现在就开始”并按回车，三屏一起解除警报，倒计时继续。
+还剩 10 分钟时，先听到“小林，只剩十分钟！别再等了，马上检查附件！”随后三块屏幕同步闪红光，Alert 开始循环播放。在任意一屏输入指定短句并按回车，三屏一起解除警报，倒计时继续。
 
 > **播放前请调低音量。** 视频包含闪烁红光和警报音。对闪光敏感时，可以跳过视频，直接查看[全屏警报设置](#04全屏警报)。
 
 https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
 
-<sub>20.6 秒 · 1080p · 中文语音与字幕。三屏桌面为合成场景，使用软件实际的时钟、解除窗口、闪烁节奏和内置音频。</sub>
+<sub>20.6 秒 · 1080p · 中文语音与字幕。视频录制于旧版，片中的短句低于 v2.5.0 的最低长度要求。三屏桌面为合成场景，使用软件实际的时钟、解除窗口、闪烁节奏和内置音频。</sub>
+
+## 全屏警报与安全提示
+
+> [!WARNING]
+> **全屏警报可能引起杀毒软件误报。** 如果安全软件报告了具体威胁，请先停止运行并保留隔离。仅凭软件有全屏警报功能，无法判断某一次检测是否属于误报。
+
+**为什么可能被误报为病毒？** 开启全屏警报后，置顶的半透明红光会覆盖所有显示器和任务栏，警报音循环播放。按 Esc 或 Alt + F4 不能解除，未确认的正式警报还会在下次启动时恢复。正式版每次运行也会检查并按需写入当前用户的 Windows 登录启动项。这些行为组合起来，可能与干扰桌面操作的软件相似。[微软对 Defender 行为监视的说明](https://learn.microsoft.com/zh-cn/defender-endpoint/behavior-monitor)提到，安全软件会观察程序运行时的行为，包括对启动项的修改。
+
+**如何退出？** 输入面板以外仍能操作 Windows。右键单击系统托盘图标，选择「退出」即可停止本次运行。只有输入屏幕上的完整短句才会将正式警报标记为已确认。短句会明文显示，请勿使用密码。详见[启动项位置和移除方法](./使用说明.md#开机自启动)。
+
+**遇到 Windows 提示时，先看提示内容。**
+
+- **SmartScreen 提示「无法识别的应用」**　v2.5.0 的主程序和 ZipVoice 语音引擎均未签名。新文件积累的下载信誉不足时也可能出现此提示。仅凭这条提示无法判定文件含有病毒。[了解 SmartScreen 文件信誉](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
+- **杀毒软件报告具体威胁**　请保持防护开启，不要添加排除项。记录软件版本、文件名、SHA-256、杀毒软件名称和检测名称，提交到 [Issues](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/issues)。请勿附上个人配置。怀疑是 Defender 误报时，可[向微软提交文件复核](https://www.microsoft.com/en-us/wdsi/filesubmission)。
+
+<details>
+<summary>如何核对 v2.5.0 便携包的 SHA-256？</summary>
+
+从 [GitHub 发布页](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/tag/v2.5.0)下载便携包和同版本的 [SHA256SUMS.txt](https://github.com/BigTiger12688/OnTheBrinkOfDisaster/releases/download/v2.5.0/SHA256SUMS.txt)。在下载目录打开 PowerShell，解压前运行以下命令。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\OnTheBrinkOfDisaster-v2.5.0-Windows-x64.zip' | Select-Object -ExpandProperty Hash
+```
+
+将结果与校验文件中的 64 位十六进制值逐位比较，忽略字母大小写。如果不一致，请勿运行。校验一致只能说明下载的文件与发布的文件相同，无法证明文件安全。
+
+</details>
 
 ## 第一次使用
 
@@ -67,10 +94,10 @@ https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
 
 ### 从旧版升级
 
-如果你在 v2.4.0 中遇到时钟消失，**不用重新创建倒计时**。先保存修改，从系统托盘选择「退出」，再完整解压 v2.4.1 并打开。只关闭设置窗口会让旧版继续在后台运行。
+先保存各个事件的修改，从系统托盘选择「退出」，再完整解压 v2.5.0 并打开。只关闭设置窗口会让旧版继续在后台运行。请避免新旧版本交替写入同一份配置。
 
-- **从 v2.4.0 升级**　原有事件和截止时间会保留。鼠标停留 3 秒后，时钟保持可见，可以拖动、缩放或打开右键菜单。移开鼠标立即恢复穿透。
-- **从 v2.3.0 升级**　原来的任务会成为第一个事件，之前设置的解除文字会继续生效。请避免新旧版本交替写入同一份配置。
+- **倒计时**　已有事件和截止时间会保留。从 v2.3.0 升级时，原来的任务会成为第一个事件。
+- **解除文字**　新版会自动补充长度不足的旧短句。请在「全屏警报」核对统一短句或各状态的短句，再点击「测试完整流程」演练。
 
 > [!IMPORTANT]
 > 正式版会自动随 Windows 登录启动。每次打开都会检查当前用户的启动项，路径变了就自动更新。空闲时只驻留托盘，有任务时恢复所有运行中的桌面时钟。软件内没有自启动开关，Windows 的启动应用设置仍然有效。
@@ -140,7 +167,11 @@ https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
 > [!WARNING]
 > 「测试完整流程」也会闪烁和循环播放警报。请先调低音量。对闪光敏感时，请关闭「红光闪烁」改用常亮。
 >
-> 在任意一屏输入解除短句并按回车即可解除所有屏幕的警报。紧急情况下可按 **Alt + F4** 或长按 **Esc 3 秒**。解除警报后，任务会继续计时。
+> 在任意一屏输入解除短句并按回车即可解除所有屏幕的警报。从 v2.5.0 起请逐字输入，Esc 和 Alt + F4 无法解除警报。解除警报后，任务会继续计时。
+
+**v2.5.0 的解除规则**　去掉首尾空白后，汉字计 2，其他字符计 1，合计至少 30。15 个汉字或 14 个汉字加两位数字都能达标。每条最多输入 80 个字符。输入框不接受粘贴或拖放。
+
+正式警报未解除就关机或退出，应用在下次启动时会恢复待确认的警报。输入面板以外仍可操作 Windows，托盘退出不会清除待确认状态。恢复时沿用警报出现时的解除文字，输入到一半的内容不会保存。演练不会在下次启动时恢复。
 
 每个事件可以统一使用一句解除文字，也可以打开 **「按状态设置」**，分别填写当前、临近、紧急和超时的短句。第一次开启时会自动填入原来的解除文字。你可以只改紧急和超时两行，再在右侧选择对应状态演练。
 
@@ -153,7 +184,7 @@ https://github.com/user-attachments/assets/9c9ea60e-331a-4d89-b81d-f00a6adc0856
 
 关闭「按状态设置」，填入统一的解除文字。之前填写的四条短句会保留，重新打开时可以继续使用。
 
-![统一解除文字模式，所有状态都输入“我现在就开始”](./docs/images/alarm.png)
+![统一解除文字模式，所有状态都输入“我已确认这件事很紧急，现在就开始行动”](./docs/images/alarm.png)
 
 </details>
 

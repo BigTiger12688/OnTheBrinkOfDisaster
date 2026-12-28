@@ -98,7 +98,9 @@ unsafe extern "system" fn dispatch(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();
             let dc = BeginPaint(hwnd, &mut paint);
-            if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT == 0 {
+            // Only the wash has a prompt handle. The edge lights paint
+            // their own bitmaps. Both layers let desktop input pass through.
+            if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != 0 {
                 SetDCBrushColor(dc, RED);
                 FillRect(dc, &paint.rcPaint, GetStockObject(DC_BRUSH));
             }
@@ -303,7 +305,11 @@ impl Shade {
                 })
                 .clone()?;
             let h = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_TOPMOST,
                 CLASS,
                 w!("迫在眉睫 · 红光提示"),
                 WS_POPUP,

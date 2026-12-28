@@ -138,8 +138,8 @@ fn translate(message: String) -> String {
         }
         "没有可用显示器。" => "No display is available.",
         "请重新选择警报音效。" => "Choose an available alarm sound.",
-        "请填写 1 到 80 字的解除文字。" | "请填写解除提醒时需要输入的文字。" => {
-            "Enter a dismissal phrase of 1 to 80 characters."
+        config::PHRASE_ERROR => {
+            "Minimum score 30 (Han characters count as 2, others as 1). Maximum 80 characters."
         }
         "请检查音量、语速、停顿和时钟大小。" => {
             "Check the volume, speed, pauses and clock size."
@@ -162,6 +162,7 @@ fn translate(message: String) -> String {
 fn example(english: bool) -> Settings {
     let mut s = Settings::default();
     if english {
+        s.phrase = config::DEFAULT_EN.into();
         s.plan.title = "Submit the application".into();
         s.steps = [
             "Check the attachments",
@@ -311,15 +312,19 @@ fn release_alert(
     e: State<Engine>,
     token: u64,
     value: String,
-    emergency: bool,
-) -> bool {
+) -> Result<bool, String> {
     let mut i = e.inner.lock().unwrap();
-    if !i
-        .alert
-        .as_ref()
-        .is_some_and(|a| a.accepts(token, &value, emergency))
-    {
-        return false;
+    if !i.alert.as_ref().is_some_and(|a| a.accepts(token, &value)) {
+        return Ok(false);
+    }
+    if i.busy == "formal" {
+        let mut next = i.saved.clone();
+        let Some(event) = i.owner.and_then(|id| next.event_mut(id)) else {
+            return Ok(false);
+        };
+        event.awaiting = None;
+        config::save(&next)?;
+        i.saved = next;
     }
     i.ticket += 1;
     i.alert = None;
@@ -329,7 +334,7 @@ fn release_alert(
     alarm::hide(&app);
     drop(i);
     refresh(&app);
-    true
+    Ok(true)
 }
 fn close_editor(app: &AppHandle) {
     // The same editor stays alive in the tray, including any unsaved draft.
@@ -365,7 +370,7 @@ fn persist(
     event_id: Option<u32>,
 ) -> Result<(), String> {
     let mut i = e.inner.lock().unwrap();
-    if i.busy == "formal" || i.busy == "test" {
+    if i.busy == "formal" || i.busy == "test" || i.saved.awaiting.is_some() {
         return Err("请在当前提醒结束后保存。".into());
     }
     if event_id.is_some_and(|id| id != i.saved.id) {
@@ -489,6 +494,7 @@ enum Playback {
     Line,
     Test(AlertLevel),
     Formal(schedule::Due),
+    Resume(u32, AlertLevel),
 }
 fn play(app: &AppHandle, s: Settings, text: String, playback: Playback) -> Result<(), String> {
     let e = app.state::<Engine>();
@@ -497,11 +503,16 @@ fn play(app: &AppHandle, s: Settings, text: String, playback: Playback) -> Resul
         Playback::Siren => "siren",
         Playback::Line => "line",
         Playback::Test(_) => "test",
-        Playback::Formal(_) => "formal",
+        Playback::Formal(_) | Playback::Resume(..) => "formal",
     };
     let sample = matches!(playback, Playback::Sample);
     let kind_siren = matches!(playback, Playback::Siren);
-    let formal = matches!(playback, Playback::Formal(_));
+    let formal = matches!(playback, Playback::Formal(_) | Playback::Resume(..));
+    let restored = if let Playback::Resume(_, level) = playback {
+        Some(level)
+    } else {
+        None
+    };
     let test_level = if let Playback::Test(level) = playback {
         Some(level)
     } else {
@@ -512,7 +523,16 @@ fn play(app: &AppHandle, s: Settings, text: String, playback: Playback) -> Resul
     if i.busy == "formal" || (!formal && i.busy == "test") {
         return Err("当前提醒尚未结束。".into());
     }
-    let owner = if let Playback::Formal(job) = playback {
+    let owner = if let Playback::Resume(id, level) = playback {
+        if !i
+            .saved
+            .event(id)
+            .is_some_and(|ev| ev.running && ev.awaiting == Some(level))
+        {
+            return Ok(());
+        }
+        id
+    } else if let Playback::Formal(job) = playback {
         let Some(event) = i.saved.event_mut(job.id) else {
             return Ok(());
         };
@@ -522,8 +542,11 @@ fn play(app: &AppHandle, s: Settings, text: String, playback: Playback) -> Resul
         {
             return Ok(());
         }
-        event.pending = None;
-        let _ = config::save(&i.saved);
+        // Keep a spoken strong reminder queued until its prompt is durably recorded.
+        if !s.strong {
+            event.pending = None;
+            let _ = config::save(&i.saved);
+        }
         job.id
     } else {
         i.saved.id
@@ -560,7 +583,7 @@ fn play(app: &AppHandle, s: Settings, text: String, playback: Playback) -> Resul
         }
         let mut warning = String::new();
         let audible = || !muted.load(Ordering::Acquire) && live();
-        if audible() {
+        if restored.is_none() && audible() {
             if let Err(err) = e.voice.play(&text, &s.voice, s.rhythm(), sample, audible) {
                 if !formal || !s.strong {
                     finish_job(&app, ticket, Some(err));
@@ -603,7 +626,24 @@ fn play(app: &AppHandle, s: Settings, text: String, playback: Playback) -> Resul
         if i.ticket != ticket {
             return;
         }
-        i.alert = Some(Alert::open(&s, ticket, test_level, warning, now()));
+        let mut a = Alert::open(&s, ticket, test_level, restored, warning, now());
+        if formal {
+            let Some(event) = i.saved.event_mut(owner) else {
+                return;
+            };
+            if restored.is_none() {
+                event.pending = None;
+                event.awaiting = Some(a.level.unwrap_or(AlertLevel::Normal));
+            }
+            if let Err(err) = config::save(&i.saved) {
+                a.warning = if i.saved.language == "en" {
+                    translate(err)
+                } else {
+                    err
+                };
+            }
+        }
+        i.alert = Some(a);
         drop(i);
         refresh(&app);
         let result = alarm::show(&app, s.volume, samples, s.pulse, muted);
@@ -816,8 +856,10 @@ fn main() {
                         return;
                     }
                     api.prevent_close();
+                    // Closing a monitor's prompt is not an acknowledgement.
+                    // Normal application exit stays available from the system tray.
                     if w.label().starts_with("alarm-") {
-                        cancel(app, false);
+                        return;
                     } else if w.label() == "clock-preview" {
                         preview_clock::dismiss(app);
                     } else if let Some(id) = desktop::clock_id(w.label()) {

@@ -1,4 +1,5 @@
 import {Input} from '@heroui/react'
+import {phraseWeight,validPhrase} from './phrase'
 import {Toggle,type PageProps} from './Controls'
 import {alertLabel,alertLevels,duration,t,type AlertLevel,type AlertPhrases,type Settings} from './model'
 
@@ -8,9 +9,11 @@ export function dismissalValues(s:Settings):AlertPhrases{
  return s.phrasesByState??[s.phrase,s.phrase,s.phrase,s.phrase]
 }
 
-export function validPhrase(text:string){
- const value=text.trim()
- return value.length>0&&Array.from(value).length<=80&&!/[\r\n\t\u0085\u2028\u2029]/.test(value)
+function Counter({text}:{text:string}){
+ const count=phraseWeight(text)
+ return <span className="phrase-count" data-invalid={!validPhrase(text)} aria-live="polite">
+  {count<30?t('还差 '+(30-count),(30-count)+' more'):t('计 '+count,count+' pts')}
+ </span>
 }
 
 function stateRange(s:Settings,level:AlertLevel){
@@ -43,15 +46,16 @@ export function PhraseFields({s,change,select}:Selector&Pick<PageProps,'change'>
   {s.perStatePhrases?<div className="phrase-list">
     {alertLevels.map((level,i)=><div key={level} className="phrase-row">
       <label htmlFor={'phrase-'+level}><i/>{alertLabel(level)}</label>
-      <Input id={'phrase-'+level} maxLength={80} className="w-full" autoComplete="off"
+      <Input id={'phrase-'+level} maxLength={160} className="w-full" autoComplete="off"
         aria-label={alertLabel(level)+t('解除文字',' dismissal phrase')}
         aria-invalid={!validPhrase(values[i])} placeholder={t('输入解除文字','Enter a phrase')}
         value={values[i]} onFocus={()=>select(level)} onChange={e=>update(i,e.target.value)}/>
+      <Counter text={values[i]}/>
     </div>)}
-  </div>:<Input className="w-full" id="phrase" maxLength={80} autoComplete="off" aria-label={t('解除文字','Dismissal phrase')}
-    aria-invalid={!validPhrase(s.phrase)} value={s.phrase} onChange={e=>change({phrase:e.target.value})}/>}
-  {invalid?<p role="alert" className="phrase-error">{t('每条需填写 1 到 80 个字，不能包含换行或制表符。','Use 1–80 characters per phrase, without line breaks or tabs.')}</p>:
-   !s.perStatePhrases&&<p className="hint mt-2">{t('所有状态使用同一句话。在任意屏幕输入并回车即可解除。','Use one phrase for all statuses. Type it and press Enter on any screen.')}</p>}
+  </div>:<div className="phrase-single"><Input className="w-full" id="phrase" maxLength={160} autoComplete="off" aria-label={t('解除文字','Dismissal phrase')}
+    aria-invalid={!validPhrase(s.phrase)} value={s.phrase} onChange={e=>change({phrase:e.target.value})}/><Counter text={s.phrase}/></div>}
+  <p className={invalid?'phrase-error':'hint mt-2'}>{t('至少计 30，汉字计 2，其他字符计 1。每条最多 80 个字。','Minimum 30 points. Han characters count as 2, others as 1. Up to 80 characters.')}</p>
+  {invalid&&<p role="alert" className="phrase-error">{t('请检查标红的内容，不能包含换行或制表符。','Check the highlighted entries. Line breaks and tabs are not allowed.')}</p>}
  </div>
 }
 

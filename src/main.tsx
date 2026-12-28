@@ -11,28 +11,17 @@ import './chinese.css'
 function Prompt({a}:{a:Alarm}){
  const [value,setValue]=useState(a.input)
  const [wrong,setWrong]=useState(false)
- const [holding,hold]=useState(false)
+ const [error,setError]=useState('')
  const input=useRef<HTMLInputElement>(null)
  useEffect(()=>{
-  let timer=0
-  const reset=()=>{clearTimeout(timer);timer=0;hold(false)}
-  const down=(e:KeyboardEvent)=>{
-    if(e.key==='Escape'&&!e.repeat&&!timer&&!e.isComposing){
-     hold(true);timer=window.setTimeout(()=>void call('release_alert',{token:a.token,value:'',emergency:true}),3000)
-    }
-  }
-  const up=(e:KeyboardEvent)=>{if(e.key==='Escape')reset()}
-  window.addEventListener('keydown',down)
-  window.addEventListener('keyup',up)
-  window.addEventListener('blur',reset)
   const off=on<[number,string,string]>('phrase-input',([id,v,source])=>{
    if(a.token===id&&source!==win?.label){setValue(v);setWrong(false)}
   })
   input.current?.focus()
-  return ()=>{off?.();clearTimeout(timer);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',reset)}
+  return off
  },[a.token])
  async function release(){
-  const ok=await call<boolean>('release_alert',{token:a.token,value,emergency:false})
+  const ok=await call<boolean>('release_alert',{token:a.token,value}).catch(e=>{setError(String(e));return false})
   if(!ok){setWrong(true);input.current?.focus();input.current?.select()}
  }
  return <div className="alarm-wrap" onMouseDown={e=>{if(!(e.target as Element).closest('button,input'))input.current?.focus()}}>
@@ -45,13 +34,15 @@ function Prompt({a}:{a:Alarm}){
     <label htmlFor="pass">{t('输入以下文字解除所有屏幕的警报','Type this phrase to dismiss on all screens')}</label>
     <strong>{a.phrase}</strong>
     <div className="flex gap-2">
-     <input id="pass" autoComplete="off" ref={input} value={value} placeholder={t('在这里输入上方文字','Enter phrase')} maxLength={160} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)void release()}}
-      onChange={e=>{setWrong(false);setValue(e.target.value);void call('share_input',{token:a.token,value:e.target.value,source:win?.label||''})}}/>
+     <input id="pass" autoComplete="off" spellCheck={false} onPaste={e=>e.preventDefault()} onDrop={e=>e.preventDefault()} ref={input} value={value} placeholder={t('在这里输入上方文字','Enter phrase')} maxLength={160} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)void release()}}
+      onChange={e=>{setWrong(false);setError('');setValue(e.target.value);void call('share_input',{token:a.token,value:e.target.value,source:win?.label||''})}}/>
      <button onClick={release}>{t('解除','Clear')} <CornerDownLeft size={16}/></button>
     </div>
    </div>
-   <div className="escape-hint">{wrong?t('输入内容不一致，请再试一次','Incorrect phrase. Try again.'):a.warning||t('按住 Esc 3 秒可紧急退出本次警报','Emergency exit · hold Esc for 3 seconds')}</div>
-   {holding&&<div className="hold-bar"/>}
+   <div className="ack-hint" role="status">{error||(wrong?t('输入内容不一致，请再试一次','Incorrect phrase. Try again.'):a.warning||(
+    a.test?t('演练不会保存到下一次启动。','Tests do not resume on restart.'):
+    t('请逐字输入。未解除的警报会在下次启动时恢复。','Type the exact phrase. Unconfirmed alerts resume on restart.')
+   ))}</div>
   </section>
  </div>
 }

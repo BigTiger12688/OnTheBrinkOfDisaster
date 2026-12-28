@@ -110,7 +110,7 @@ impl Default for Settings {
             volume: 25,
             alarm_sound: String::new(),
             pulse: true,
-            phrase: "我现在就开始".into(),
+            phrase: DEFAULT_ZH.into(),
             per_state_phrases: false,
             phrases_by_state: None,
             scale: 0.84,
@@ -123,7 +123,53 @@ impl Default for Settings {
     }
 }
 
+pub const DEFAULT_EN: &str = "I understand the urgency and will act now";
+pub const DEFAULT_ZH: &str = "我已确认这件事很紧急，现在就开始行动";
+pub const PHRASE_ERROR: &str = "解除文字至少计 30，汉字计 2，其他字符计 1，最多输入 80 个字。";
+
+// Count Unicode scalars, including supplementary Han, not UTF-8 bytes.
+// Keep the existing maximum of 80 typed characters even for all-Han phrases.
+pub fn phrase_weight(value: &str) -> usize {
+    value
+        .trim()
+        .chars()
+        .map(|c| match c as u32 {
+            0x3007
+            | 0x3400..=0x4dbf
+            | 0x4e00..=0x9fff
+            | 0xf900..=0xfaff
+            | 0x20000..=0x2a6df
+            | 0x2a700..=0x2ee5f
+            | 0x2f800..=0x2fa1f
+            | 0x30000..=0x3347f => 2,
+            _ => 1,
+        })
+        .sum()
+}
+
 impl Settings {
+    // Upgrade saved phrases before validation so even an active legacy timer
+    // with a short phrase is retained. Never adjust an editor submission.
+    fn upgrade_phrases(&mut self, en: bool) {
+        self.trim_phrases();
+        let upgrade = |p: &mut String| {
+            if phrase_weight(p) >= 30 {
+                return;
+            }
+            if p.is_empty() {
+                *p = if en { DEFAULT_EN } else { DEFAULT_ZH }.to_owned();
+            } else if en {
+                p.push_str(" — I will act on this reminder now");
+            } else {
+                p.push_str("。我已确认截止时间并会立即采取行动");
+            }
+        };
+        upgrade(&mut self.phrase);
+        if let Some(values) = &mut self.phrases_by_state {
+            values.iter_mut().for_each(upgrade);
+        }
+    }
+
     pub fn alert_level(&self, remaining_seconds: i64) -> AlertLevel {
         if remaining_seconds <= 0 {
             AlertLevel::Overdue
@@ -156,11 +202,11 @@ impl Settings {
 
     pub fn validate_phrase(&self, level: AlertLevel) -> Result<(), String> {
         let phrase = self.dismissal_phrase(level);
-        if phrase.trim().is_empty()
+        if phrase_weight(phrase) < 30
             || phrase.chars().count() > 80
             || phrase.contains(['\n', '\r', '\t', '\u{85}', '\u{2028}', '\u{2029}'])
         {
-            return Err("请填写 1 到 80 字的解除文字。".into());
+            return Err(PHRASE_ERROR.into());
         }
         Ok(())
     }
@@ -175,6 +221,10 @@ pub struct Event {
     pub position: Option<(i32, i32)>,
     pub checked: Option<i64>,
     pub pending: Option<(usize, i64)>,
+    // A displayed alert keeps its original level across restart. Its phrase
+    // comes from the frozen saved settings, never from partial user input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting: Option<AlertLevel>,
 }
 
 impl Default for Event {
@@ -186,6 +236,7 @@ impl Default for Event {
             position: None,
             checked: None,
             pending: None,
+            awaiting: None,
         }
     }
 }
@@ -434,7 +485,7 @@ fn load_in(dir: &Path, legacy: Option<&Path>, user_ui_language: impl FnOnce() ->
                 import_legacy(&mut s, &data);
             } else if s.language == "en" {
                 s.settings = crate::example(true);
-                s.settings.phrase = "I will start now".into();
+                s.settings.phrase = DEFAULT_EN.into();
             }
             if let Err(err) = save_in(dir, &s) {
                 eprintln!("{err}")
@@ -491,6 +542,10 @@ fn decode_events(bytes: &[u8]) -> (Saved, bool) {
             continue;
         };
         saved.next_id = saved.next_id.max(event.id.saturating_add(1));
+        event.settings.upgrade_phrases(saved.language == "en");
+        if !event.running || !event.settings.strong {
+            event.awaiting = None;
+        }
         if validate(&event.settings).is_err() {
             damaged = true;
             continue;
@@ -525,6 +580,7 @@ fn decode_events(bytes: &[u8]) -> (Saved, bool) {
 // Read legacy configuration once. Never overwrite the old application's files or start its timer.
 fn import_legacy(s: &mut Saved, bytes: &[u8]) {
     if let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) {
+        let en = s.language == "en";
         let cfg = &mut s.settings;
         let p = &v["Plan"];
         if let Some(title) = p["Title"].as_str() {
@@ -562,7 +618,8 @@ fn import_legacy(s: &mut Saved, bytes: &[u8]) {
         cfg.scale = v["Scale"].as_f64().unwrap_or(0.84);
         cfg.muted = p["Muted"].as_bool().unwrap_or(false);
         cfg.strong = v["Strong"].as_bool().unwrap_or(true);
-        cfg.phrase = v["Phrase"].as_str().unwrap_or("我现在就开始").into();
+        cfg.phrase = v["Phrase"].as_str().unwrap_or(DEFAULT_ZH).into();
+        cfg.upgrade_phrases(en);
         cfg.pulse = v["Pulse"].as_bool().unwrap_or(true);
         cfg.volume = v["Volume"].as_u64().unwrap_or(25).min(100) as u8;
         if let Some(dt) = p["Deadline"]
@@ -606,8 +663,10 @@ mod tests {
         assert_eq!(s.checked, Some(checked));
         let json = serde_json::to_value(&s).unwrap();
         assert!(json.get("active").is_none());
+        original.upgrade_phrases(true);
         assert_eq!(json["settings"], serde_json::to_value(original).unwrap());
-        let typed: Saved = serde_json::from_slice(&before).unwrap();
+        let mut typed: Saved = serde_json::from_slice(&before).unwrap();
+        typed.settings.upgrade_phrases(true);
         assert_eq!(serde_json::to_value(typed).unwrap(), json);
         fs::remove_file(file).unwrap();
         fs::remove_dir(dir).unwrap();
@@ -734,12 +793,14 @@ mod tests {
     #[test]
     fn old_and_missing_state_phrases_use_the_original_phrase() {
         let mut s: Settings = serde_json::from_str(r#"{"phrase":"旧版文字"}"#).unwrap();
+        s.upgrade_phrases(false);
         assert!(!s.per_state_phrases);
         assert_eq!(s.phrases_by_state, None);
         for enabled in [false, true] {
             s.per_state_phrases = enabled;
             for level in AlertLevel::ALL {
-                assert_eq!(s.dismissal_phrase(level), "旧版文字");
+                assert!(s.dismissal_phrase(level).starts_with("旧版文字"));
+                assert!(phrase_weight(s.dismissal_phrase(level)) >= 30);
             }
             validate(&s).unwrap();
         }
@@ -753,7 +814,12 @@ mod tests {
         let mut s = Settings {
             phrase: String::new(),
             per_state_phrases: true,
-            phrases_by_state: Some(["始".into(), "快".into(), "紧".into(), "🎯".repeat(80)]),
+            phrases_by_state: Some([
+                "始".repeat(15),
+                "快".repeat(15),
+                "紧".repeat(15),
+                "🎯".repeat(80),
+            ]),
             ..Settings::default()
         };
         validate(&s).unwrap();
@@ -768,15 +834,12 @@ mod tests {
                 &"字".repeat(81),
             ] {
                 s.phrases_by_state.as_mut().unwrap()[level as usize] = bad.into();
-                assert_eq!(
-                    s.validate_phrase(level).unwrap_err(),
-                    "请填写 1 到 80 字的解除文字。"
-                );
-                assert_eq!(validate(&s).unwrap_err(), "请填写 1 到 80 字的解除文字。");
+                assert_eq!(s.validate_phrase(level).unwrap_err(), PHRASE_ERROR);
+                assert_eq!(validate(&s).unwrap_err(), PHRASE_ERROR);
                 s.validate_phrase(if level == Normal { Soon } else { Normal })
                     .unwrap();
             }
-            s.phrases_by_state.as_mut().unwrap()[level as usize] = "可用".into();
+            s.phrases_by_state.as_mut().unwrap()[level as usize] = "可用".repeat(8);
         }
         s.strong = false;
         s.phrases_by_state.as_mut().unwrap()[Overdue as usize].clear();
@@ -785,7 +848,7 @@ mod tests {
         s.strong = true;
         s.per_state_phrases = false;
         assert!(validate(&s).is_err());
-        s.phrase = "统一".into();
+        s.phrase = DEFAULT_ZH.into();
         validate(&s).unwrap();
     }
 
@@ -799,7 +862,9 @@ mod tests {
         saved.settings.phrases_by_state =
             Some([" 正常 ", " 临近 ", " 紧急 ", " 已 超时 "].map(String::from));
         saved.settings.trim_phrases();
-        let expected = ["正常", "临近", "紧急", "已 超时"];
+        saved.settings.upgrade_phrases(false);
+        let shared = saved.settings.phrase.clone();
+        let expected = saved.settings.phrases_by_state.clone().unwrap();
         for enabled in [true, false, true] {
             saved.settings.per_state_phrases = enabled;
             save_in(&dir, &saved).unwrap();
@@ -808,16 +873,40 @@ mod tests {
             let wire = serde_json::to_value(s).unwrap();
             assert_eq!(wire["perStatePhrases"], enabled);
             assert_eq!(wire["phrasesByState"], serde_json::json!(expected));
-            assert_eq!(s.phrase, "统一文字");
+            assert_eq!(s.phrase, shared);
             for (i, level) in AlertLevel::ALL.into_iter().enumerate() {
                 assert_eq!(
                     s.dismissal_phrase(level),
-                    if enabled { expected[i] } else { "统一文字" }
+                    if enabled { &expected[i] } else { &shared }
                 );
             }
         }
         fs::remove_file(dir.join("config.json")).unwrap();
         fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn phrase_boundaries_and_migration() {
+        for (input, weight) in [
+            ("字".repeat(14) + "a", 29),
+            ("字".repeat(15), 30),
+            ("a".repeat(30), 30),
+            ("𠀀".repeat(15), 30),
+            ("  你好abc　".into(), 7),
+            ("a".repeat(29), 29),
+        ] {
+            let mut s = Settings {
+                phrase: input,
+                ..Settings::default()
+            };
+            assert_eq!(phrase_weight(&s.phrase), weight);
+            assert_eq!(validate(&s).is_ok(), weight >= 30);
+            s.upgrade_phrases(false);
+            let once = s.phrase.clone();
+            s.upgrade_phrases(false);
+            assert_eq!(s.phrase, once);
+            validate(&s).unwrap();
+        }
     }
 
     #[test]

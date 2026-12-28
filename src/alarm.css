@@ -21,11 +21,9 @@
 .alarm-console p svg{flex:none}
 .alarm-console p b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .code-panel{margin-top:22px;padding-top:17px;border-top:1px solid #f0c0bc33}
-.code-panel label,.escape-hint{color:#dbcfd1;font-size:13px}
+.code-panel label,.ack-hint{color:#dbcfd1;font-size:13px}
 .code-panel strong{display:block;color:#fff;font-size:19px;font-weight:580;margin:5px 0 14px;overflow-wrap:anywhere;white-space:pre-wrap;max-height:90px;overflow:auto}
 .code-panel input{min-width:0;flex:1;background:#08090c86;border:1px solid #aa7375;color:white;border-radius:8px;padding:10px 12px;font-size:16px}
 .code-panel input:focus{outline:1px solid #ff7866;outline-offset:0}
 .code-panel button{display:flex;gap:8px;align-items:center;background:#ff7867;color:#230807;border-radius:8px;padding-inline:19px;font-size:16px;font-weight:700}
-.escape-hint{margin-top:16px;text-align:center;color:#d2c3c4}
-.hold-bar{position:absolute;bottom:0;left:0;height:5px;background:#ff675b;animation:hold 3s linear forwards}
-@keyframes hold{from{width:0}to{width:100%}}
+.ack-hint{margin-top:16px;text-align:center;color:#d2c3c4}
